@@ -52,7 +52,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
     return () => clearInterval(interval);
   }, [cooldown]);
 
-  // Load enrolled face profiles from localStorage + sync with local server
+  // Load the authoritative list from the local UniFace server
   const refreshContacts = useCallback(async () => {
     const serverFaces = await fetchEnrolledFaces();
     setProfiles(serverFaces.map((face) => ({
@@ -133,7 +133,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
     speak(`Analyzing and enrolling ${name}...`);
 
     try {
-      const enrolled = await enrollFaceBiometric(name, frame);
+      const enrolled = await enrollFaceBiometric(name, frame, undefined, consent);
       if (!enrolled.success) {
         toast.error(enrolled.error || "UniFace enrollment failed.");
         return;
@@ -181,7 +181,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setIsAddingTag(!isAddingTag)}
+            onClick={() => { setConsent(false); setIsAddingTag(!isAddingTag); }}
             className="h-11 px-4 rounded-2xl gap-2 font-bold text-xs border-amber-500/30 hover:bg-amber-500/10 text-foreground cursor-pointer"
           >
             <UserPlus className="size-4 text-amber-400" />
@@ -257,7 +257,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => setIsAddingTag(false)}
+              onClick={() => { setConsent(false); setIsAddingTag(false); }}
               className="h-10 px-3 rounded-xl text-xs text-muted-foreground cursor-pointer"
             >
               Cancel
@@ -334,7 +334,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
                 type="button"
                 size="sm"
                 variant="ghost"
-                onClick={() => setIsAddingTag(true)}
+                onClick={() => { setConsent(false); setIsAddingTag(true); }}
                 className="text-xs sm:text-sm text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 gap-2 font-bold cursor-pointer"
               >
                 <UserPlus className="size-4" />

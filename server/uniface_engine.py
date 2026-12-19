@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 LOG = logging.getLogger(__name__)
-MODEL_ID = "uniface-4.2.1-arcface-mnet"
+MODEL_ID = "uniface-4.6.2-arcface-mnet"
 # Conservative starting points, NOT calibrated on NetraSense camera data.
 MATCH_THRESHOLD = 0.60
 MATCH_MARGIN = 0.08

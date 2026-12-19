@@ -308,12 +308,13 @@ export async function enrollFaceBiometric(
   name: string,
   imageBase64: string,
   serverUrl: string = getServerUrl(),
+  consent = false,
 ): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const res = await fetch(`${serverUrl}/api/face/save`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, frame: imageBase64, consent: true }),
+      body: JSON.stringify({ name, frame: imageBase64, consent }),
     });
     const data: unknown = await res.json();
     if (isRecord(data) && typeof data["success"] === "boolean") {

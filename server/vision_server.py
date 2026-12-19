@@ -29,7 +29,7 @@ from flask_limiter.util import get_remote_address
 
 from engine import HardwareProbe, ModelLoader
 from tts_module import TTSEngine
-from vision import VisionPipeline, Detection
+from vision import VisionPipeline, Detection, VisionServerAnnouncementTracker
 from camera import CameraStream
 from serial_sensor import ArduinoSerialReader
 from ensemble import EnsembleClassifier
@@ -544,7 +544,7 @@ def generate_frames():
             time.sleep(0.1)
             continue
 
-            ret, frame = camera.read()
+        ret, frame = camera.read()
         if not ret or frame is None:
             # Track that camera stopped producing frames
             with state_lock:
@@ -1188,7 +1188,12 @@ def dataset_clean():
         return jsonify({"error": f"Cleaning failed: {exc}"}), 500
 
 
-# ── Face & Mood Biometric Endpoints (ArcFace & DeepFace) ─────────────
+# ── Local UniFace biometric endpoints ─────────────
+@app.before_request
+def restrict_face_endpoints_to_localhost():
+    if request.path.startswith('/api/face/') and request.remote_addr not in ('127.0.0.1', '::1'):
+        return jsonify({'success': False, 'error': 'Face endpoints are local-only.'}), 403
+
 _face_engine_instance: Optional[FaceEngine] = None
 _face_engine_lock = threading.Lock()
 
@@ -1209,7 +1214,10 @@ def api_face_enroll():
     body = request.get_json(silent=True) or {}
     if body.get("consent") is not True:
         return jsonify({"success": False, "error": "Enrollment requires the person’s consent."}), 400
-    name = body.get("name", "").strip()
+    name = body.get("name", "")
+    if not isinstance(name, str):
+        return jsonify({"success": False, "error": "Invalid name."}), 400
+    name = name.strip()
     frame_data = body.get("frame", "")
 
     if not name:
