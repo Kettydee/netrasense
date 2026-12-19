@@ -1,0 +1,9 @@
+# UniFace face option (research integration)
+
+Upstream: https://github.com/yakhyo/uniface (MIT code). Check https://yakhyo.github.io/uniface/license-attribution/ before distributing or commercial deployment: SCRFD and ArcFace weights have non-commercial restrictions. Install Python 3.11–3.14 and `pip install -r server/requirements.txt`. Use one ONNX Runtime package per environment; CUDA setup is optional and must be tested separately. Models download on first use; subsequent inference is local.
+
+The existing face endpoints now use SCRFD 2.5G, ArcFace MobileNet and MiniFASNet; optional Emotion runs only on successful single-face scans. All other upstream modules are available through the installed package but are not loaded in the scan. No camera frames are sent to Gemini by the face option. Do not expose these unauthenticated development endpoints publicly; run the server on loopback (`python server/vision_server.py --host 127.0.0.1`). Other NetraSense features are unchanged.
+
+Old DeepFace/HOG embeddings are incompatible; re-enroll consenting contacts. Old files are untouched. New profiles are stored in ignored server/known_faces/uniface_profiles_v1.json (no raw pictures). Delete old profiles separately if no longer needed. The model's similarity and anti-spoof scores are not calibrated probabilities. No distance is inferred from face size. Facial expression cues do not establish emotional state. Do not use this for authentication or as a replacement for independent navigation aids.
+
+Tests: `cd server && python -m unittest test_uniface_engine`. Test real camera on consented contacts, unregistered people, multiple faces, low light, glasses, varied angles, photo/screen replay, cold/warm latency and false matches. The thresholds are starting values, not a validated accuracy claim. Do not merge until those checks and frontend build pass.

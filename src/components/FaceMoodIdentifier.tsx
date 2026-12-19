@@ -21,8 +21,6 @@ import {
   enrollFaceBiometric,
   fetchEnrolledFaces,
   deleteEnrolledFace,
-  getStoredFaceProfiles,
-  saveStoredFaceProfile,
   deleteStoredFaceProfile,
   compressFaceImage,
   type EnrolledFaceProfile,
@@ -42,6 +40,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
   const [profiles, setProfiles] = useState<EnrolledFaceProfile[]>([]);
   const [newPersonName, setNewPersonName] = useState<string>("");
   const [isAddingTag, setIsAddingTag] = useState<boolean>(false);
+  const [consent, setConsent] = useState(false);
   const [cooldown, setCooldown] = useState<number>(0);
 
   // Cooldown countdown timer
@@ -55,30 +54,13 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
 
   // Load enrolled face profiles from localStorage + sync with local server
   const refreshContacts = useCallback(async () => {
-    const localProfiles = getStoredFaceProfiles();
-    setProfiles(localProfiles);
-
-    // Also check local python vision server if available
-    try {
-      const serverFaces = await fetchEnrolledFaces();
-      if (serverFaces && serverFaces.length > 0) {
-        // If server has faces not in localStorage, note them
-        const existingNames = new Set(localProfiles.map((p) => p.name.toLowerCase()));
-        for (const sf of serverFaces) {
-          if (!existingNames.has(sf.name.toLowerCase())) {
-            saveStoredFaceProfile({
-              id: crypto.randomUUID(),
-              name: sf.name,
-              imageBase64: "",
-              enrolledAt: sf.enrolled_at || new Date().toLocaleDateString(),
-            });
-          }
-        }
-        setProfiles(getStoredFaceProfiles());
-      }
-    } catch {
-      // server offline
-    }
+    const serverFaces = await fetchEnrolledFaces();
+    setProfiles(serverFaces.map((face) => ({
+      id: face.name,
+      name: face.name,
+      imageBase64: "",
+      enrolledAt: face.enrolled_at,
+    })));
   }, []);
 
   useEffect(() => {
@@ -98,19 +80,20 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
       return;
     }
 
+    setResult(null);
     setIsScanning(true);
     toast.info("Scanning for person, biometric identity, and expression...");
     speak("Scanning face and mood...");
 
     try {
       const names = profiles.map((p) => p.name);
-      const compressedFrame = await compressFaceImage(frame, 480);
+      const compressedFrame = await compressFaceImage(frame, 960);
       const res = await identifyFaceAndMood(compressedFrame, names);
       setResult(res);
       speak(res.speech);
       if (res.identifiedName) {
         toast.success(
-          `Recognized ${res.identifiedName} (${res.confidence ? res.confidence + "%" : "Verified"})!`,
+          `Possible match: ${res.identifiedName}`,
         );
         setCooldown(3); // brief 3s pacing
       } else if (res.mood === "Cooling Down" || res.actionDescription === "Rate limit active") {
@@ -125,7 +108,9 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
       }
     } catch (err) {
       console.error(err);
-      toast.error("Could not complete face & mood scan.");
+      setResult(null);
+      toast.error("UniFace scan unavailable. Start the local vision server.");
+      speak("Local face scan unavailable.");
     } finally {
       setIsScanning(false);
     }
@@ -134,7 +119,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
   const handleAddFamiliarPerson = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = newPersonName.trim();
-    if (!name) return;
+    if (!name || !consent) return;
 
     const frame = getFrameBase64();
     if (!frame) {
@@ -148,23 +133,15 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
     speak(`Analyzing and enrolling ${name}...`);
 
     try {
-      // 1. Compress face frame to ~280px for fast, lightweight local storage & Gemini payloads
-      const compressed = await compressFaceImage(frame, 280);
-
-      // 2. Save profile with reference photo in localStorage
-      saveStoredFaceProfile({
-        id: crypto.randomUUID(),
-        name,
-        imageBase64: compressed,
-        enrolledAt: new Date().toLocaleDateString(),
-      });
-
-      // 3. Also sync to local Python ArcFace server if online
-      enrollFaceBiometric(name, frame).catch(() => {});
-
-      refreshContacts();
-      toast.success(`Enrolled "${name}" with biometric face reference!`);
-      speak(`Successfully saved ${name} to your recognized biometric contacts.`);
+      const enrolled = await enrollFaceBiometric(name, frame);
+      if (!enrolled.success) {
+        toast.error(enrolled.error || "UniFace enrollment failed.");
+        return;
+      }
+      await refreshContacts();
+      toast.success(`Enrolled "${name}" locally with UniFace.`);
+      speak(`Successfully saved ${name}.`);
+      setConsent(false);
       setNewPersonName("");
       setIsAddingTag(false);
     } catch (err) {
@@ -176,9 +153,12 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
   };
 
   const handleDeletePerson = async (name: string) => {
+    if (!(await deleteEnrolledFace(name))) {
+      toast.error("Could not remove the local face profile.");
+      return;
+    }
     deleteStoredFaceProfile(name);
-    deleteEnrolledFace(name).catch(() => {});
-    refreshContacts();
+    await refreshContacts();
     toast.info(`Removed "${name}".`);
   };
 
@@ -189,10 +169,10 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
         <div>
           <h4 className="text-base sm:text-lg font-black text-foreground flex items-center gap-2">
             <Smile className="size-5 text-amber-400" />
-            ArcFace Biometric & Mood Identifier
+            UniFace Local Face Recognition
           </h4>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-            One-shot facial biometric recognition with real-time emotion & distance readout.
+            Local recognition of consenting enrolled contacts and visible expression cues.
           </p>
         </div>
 
@@ -253,10 +233,14 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
             className="flex-1 h-10 rounded-xl border border-border bg-card px-3 text-xs sm:text-sm font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-xs"
             autoFocus
           />
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            Person agrees to local face enrollment
+          </label>
           <div className="flex gap-2">
             <Button
               type="submit"
-              disabled={isEnrolling || !newPersonName.trim()}
+              disabled={isEnrolling || !consent || !newPersonName.trim()}
               className="h-10 px-4 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 gap-1.5 cursor-pointer"
             >
               {isEnrolling ? (
@@ -293,13 +277,13 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-lg font-black text-foreground">
-                    {result.identifiedName ? result.identifiedName : "Unfamiliar Individual"}
+                    {result.identifiedName || (result.peopleCount ? "No reliable match" : "No face detected")}
                   </span>
                   {result.identifiedName ? (
                     <>
                       <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/30 text-[11px] font-bold px-2 py-0.5">
                         <ShieldCheck className="mr-1 size-3 text-emerald-400" />
-                        Biometric Match
+                        Possible Match
                       </Badge>
                       {result.confidence !== undefined && result.confidence > 0 && (
                         <Badge
@@ -344,7 +328,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
           </div>
 
           {/* Quick Tag Button when face is unfamiliar */}
-          {!result.identifiedName && !isAddingTag && (
+          {result.peopleCount === 1 && !result.identifiedName && !isAddingTag && (
             <div className="mt-4 flex justify-end">
               <Button
                 type="button"
@@ -368,7 +352,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
             Enrolled Contacts ({profiles.length}):
           </span>
           <span className="text-[11px] text-muted-foreground">
-            Biometric Engine: <code className="text-amber-400 font-mono">1-Shot 512D Vectors</code>
+            Biometric Engine: <code className="text-amber-400 font-mono">UniFace · ArcFace</code>
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">

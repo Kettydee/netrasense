@@ -35,7 +35,7 @@ from serial_sensor import ArduinoSerialReader
 from ensemble import EnsembleClassifier
 from dataset_collector import DatasetCollector
 from dataset_cleaner import DatasetCleaner
-from face_engine import FaceEngine
+from uniface_engine import FaceEngine
 from obstacle_warning import ObstacleWarningEvaluator, ObstacleState
 
 app = Flask(__name__)
@@ -1207,6 +1207,8 @@ def get_face_engine() -> FaceEngine:
 def api_face_enroll():
     """Enroll a caregiver or familiar contact with one-shot ArcFace embedding."""
     body = request.get_json(silent=True) or {}
+    if body.get("consent") is not True:
+        return jsonify({"success": False, "error": "Enrollment requires the person’s consent."}), 400
     name = body.get("name", "").strip()
     frame_data = body.get("frame", "")
 

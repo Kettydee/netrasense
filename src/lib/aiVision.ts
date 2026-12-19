@@ -307,13 +307,13 @@ export function compressFaceImage(base64DataUrl: string, maxDim: number = 280): 
 export async function enrollFaceBiometric(
   name: string,
   imageBase64: string,
-  serverUrl: string = "http://localhost:5000",
+  serverUrl: string = getServerUrl(),
 ): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const res = await fetch(`${serverUrl}/api/face/save`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, frame: imageBase64 }),
+      body: JSON.stringify({ name, frame: imageBase64, consent: true }),
     });
     const data: unknown = await res.json();
     if (isRecord(data) && typeof data["success"] === "boolean") {
@@ -335,7 +335,7 @@ export async function enrollFaceBiometric(
 }
 
 export async function fetchEnrolledFaces(
-  serverUrl: string = "http://localhost:5000",
+  serverUrl: string = getServerUrl(),
 ): Promise<Array<{ name: string; enrolled_at: string; samples_count: number }>> {
   try {
     const res = await fetch(`${serverUrl}/api/face/list`, { cache: "no-store" });
@@ -366,7 +366,7 @@ export async function fetchEnrolledFaces(
 
 export async function deleteEnrolledFace(
   name: string,
-  serverUrl: string = "http://localhost:5000",
+  serverUrl: string = getServerUrl(),
 ): Promise<boolean> {
   try {
     const res = await fetch(`${serverUrl}/api/face/delete`, {
@@ -412,7 +412,7 @@ export interface FaceMoodResult {
   moodEmoji: string;
   distanceEstimate: string;
   actionDescription: string;
-  source: "arcface_deepface" | "gemini" | "spatial_fallback";
+  source: "uniface" | "arcface_deepface" | "gemini" | "spatial_fallback";
 }
 
 /**
@@ -527,252 +527,29 @@ ${langInstruction}
  */
 export async function identifyFaceAndMood(
   imageBase64: string,
-  familiarContacts: string[] = [],
-  apiKey?: string,
-  language: "en" | "hi" | "auto" = "auto",
+  _familiarContacts: string[] = [],
+  _apiKey?: string,
+  _language: "en" | "hi" | "auto" = "auto",
 ): Promise<FaceMoodResult> {
-  // 1. Prioritize ArcFace Biometric Vision Server if reachable on localhost
-  try {
-    const localResp = await fetch("http://localhost:5000/api/face/identify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ frame: imageBase64 }),
-    });
-
-    if (localResp.ok) {
-      const data = await localResp.json();
-      if (data.success) {
-        return {
-          speech: data.speech || "Person detected.",
-          peopleCount: data.peopleCount ?? 1,
-          identifiedName: data.identifiedName || undefined,
-          confidence: data.confidence,
-          distanceScore: data.distanceScore,
-          mood: data.mood || "Attentive",
-          moodEmoji: data.moodEmoji || "👤",
-          distanceEstimate: data.distanceEstimate || "1 to 2 meters ahead",
-          actionDescription: data.actionDescription || "In front of camera",
-          source: "arcface_deepface",
-        };
-      }
-    }
-  } catch {
-    // Local vision server offline
+  // No image upload to cloud or gradient-based identity fallback.
+  const response = await fetch(`${getServerUrl()}/api/face/identify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ frame: imageBase64 }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success || data.source !== "uniface") {
+    throw new Error(data.error || "Local UniFace engine unavailable.");
   }
-
-  // 2. In-Browser 512D Biometric Vector Matcher (Instant, Offline, Zero Rate Limits!)
-  const storedProfiles = getStoredFaceProfiles();
-  try {
-    const { matchFaceInBrowser } = await import("./browserFaceMatcher");
-    const localMatch = await matchFaceInBrowser(imageBase64, storedProfiles);
-
-    if (localMatch.faceDetected) {
-      if (localMatch.matchedProfile) {
-        const p = localMatch.matchedProfile;
-        const speech = `${p.name} is ${localMatch.distanceEstimate}, ${localMatch.mood.toLowerCase()} at you.`;
-        return {
-          speech,
-          peopleCount: 1,
-          identifiedName: p.name,
-          confidence: localMatch.confidence,
-          mood: localMatch.mood,
-          moodEmoji: localMatch.moodEmoji,
-          distanceEstimate: localMatch.distanceEstimate,
-          actionDescription: "In front of camera",
-          source: "gemini",
-        };
-      } else if (storedProfiles.length > 0) {
-        return {
-          speech: `An unfamiliar person is ${localMatch.distanceEstimate}, looking ${localMatch.mood.toLowerCase()}.`,
-          peopleCount: 1,
-          identifiedName: undefined,
-          confidence: 0,
-          mood: localMatch.mood,
-          moodEmoji: localMatch.moodEmoji,
-          distanceEstimate: localMatch.distanceEstimate,
-          actionDescription: "In front of camera",
-          source: "gemini",
-        };
-      } else {
-        return {
-          speech: `One person detected ${localMatch.distanceEstimate}, looking ${localMatch.mood.toLowerCase()}. Click Enroll Face to save their biometric profile.`,
-          peopleCount: 1,
-          identifiedName: undefined,
-          confidence: 0,
-          mood: localMatch.mood,
-          moodEmoji: localMatch.moodEmoji,
-          distanceEstimate: localMatch.distanceEstimate,
-          actionDescription: "In front of camera",
-          source: "gemini",
-        };
-      }
-    }
-  } catch (localErr) {
-    console.warn("Local biometric matcher fallback:", localErr);
-  }
-
-  // 3. Multimodal Visual Biometric Comparison using Gemini (Cloud Accelerator)
-  try {
-    // Compress live frame to ~480px max for fast upload, low latency, and zero payload rejection
-    const compressedLiveUrl = await compressFaceImage(imageBase64, 480);
-    const liveBase64 = compressedLiveUrl.replace(/^data:image\/\w+;base64,/, "");
-
-    const parts: GeminiPart[] = [];
-
-    if (storedProfiles.length > 0) {
-      const promptText = `You are NetraSense AI, an intelligent assistive biometric face and emotion identifier for visually impaired users.
-The user is looking through their camera.
-Below are the enrolled reference face photos of known contacts:
-${storedProfiles.map((p, i) => `${i + 1}. "${p.name}"`).join("\n")}
-
-BIOMETRIC RECOGNITION RULES:
-1. Carefully compare the human face in the LIVE CAMERA IMAGE against each of the enrolled reference photos.
-2. TOLERANCE FOR NATURAL VARIATION:
-   - Account for natural variations in lighting, head tilt, camera angle, distance, and facial expressions (e.g. smiling vs neutral).
-   - Base recognition on core biometric facial landmarks: eyes, nose shape, smile/mouth, jawline, and general facial structure.
-   - If the person in the LIVE CAMERA IMAGE is reasonably the same person as one of the enrolled reference photos, match them to that person's exact name.
-   - Assign "confidence" as an integer between 80 and 99 reflecting how confident the match is.
-3. If the person clearly does NOT match any enrolled reference photo (unfamiliar visitor/stranger), set "identifiedName" to null and "confidence" to 0.
-4. If no human face is visible in the live camera image at all, set "peopleCount" to 0, "identifiedName" to null, and "confidence" to 0.
-5. Identify their facial expression/mood (e.g. "Smiling warmly", "Attentive and calm", "Engaged", "Surprised", "Looking concerned") and provide a matching emoji.
-6. Estimate their distance (e.g. "1.2 meters ahead").
-7. Generate a concise spoken sentence under 25 words:
-   - If recognized: "[Name] is [distance] ahead, [expression]."
-   - If unfamiliar: "An unfamiliar person is [distance] ahead, looking [expression]."
-   - If no face: "No person detected in front of the camera."
-
-Respond with a valid JSON object matching this schema:
-{
-  "peopleCount": 1,
-  "identifiedName": "Name" or null,
-  "confidence": 92,
-  "mood": "Smiling warmly",
-  "moodEmoji": "😊",
-  "distanceEstimate": "1.2 meters ahead",
-  "actionDescription": "In front of camera",
-  "speech": "Name is 1.2 meters ahead, smiling warmly at you."
-}`;
-
-      parts.push({ text: promptText });
-
-      // Add each enrolled reference face photo
-      storedProfiles.forEach((p) => {
-        const cleanRef = p.imageBase64.replace(/^data:image\/\w+;base64,/, "");
-        if (cleanRef) {
-          parts.push({ text: `Enrolled Reference Photo for "${p.name}":` });
-          parts.push({ inlineData: { mimeType: "image/jpeg", data: cleanRef } });
-        }
-      });
-
-      // Add the live camera frame to identify
-      parts.push({ text: "LIVE CAMERA IMAGE TO IDENTIFY:" });
-      parts.push({ inlineData: { mimeType: "image/jpeg", data: liveBase64 } });
-    } else {
-      // No enrolled photos yet, just detect face presence and mood
-      const promptText = `You are NetraSense AI, an intelligent assistive face and emotion identifier for visually impaired users.
-Analyze the person in this camera image.
-Determine if a person is in front of the camera, read their facial expression/mood, and estimate their distance.
-Respond with a valid JSON object matching this schema:
-{
-  "peopleCount": 1,
-  "identifiedName": null,
-  "confidence": 0,
-  "mood": "Attentive and calm",
-  "moodEmoji": "🙂",
-  "distanceEstimate": "1.5 meters ahead",
-  "actionDescription": "In front of camera",
-  "speech": "An unfamiliar person is 1.5 meters ahead, looking attentive."
-}`;
-      parts.push({ text: promptText });
-      parts.push({ inlineData: { mimeType: "image/jpeg", data: liveBase64 } });
-    }
-
-    const response = await callGemini(
-      [{ parts }],
-      {
-        responseMimeType: "application/json",
-        temperature: 0.1,
-        maxOutputTokens: 1000,
-        thinkingConfig: { thinkingBudget: 0 },
-      },
-      apiKey,
-    );
-
-    const rawText = getGeminiResponseText(response) || "";
-    if (!rawText) {
-      throw new Error("EMPTY_AI_RESPONSE");
-    }
-
-    let jsonStr = rawText
-      .replace(/^```(json)?\s*/i, "")
-      .replace(/\s*```$/, "")
-      .trim();
-    const match = jsonStr.match(/\{[\s\S]*\}/);
-    if (match) {
-      jsonStr = match[0];
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(jsonStr);
-    } catch {
-      jsonStr = jsonStr.replace(/,\s*}/g, "}").replace(/,\s*]/g, "]");
-      parsed = JSON.parse(jsonStr);
-    }
-
-    const result = isRecord(parsed) ? parsed : {};
-    return {
-      speech: getString(result["speech"]) || "A person is in front of you.",
-      peopleCount: typeof result["peopleCount"] === "number" ? result["peopleCount"] : 1,
-      ...(getString(result["identifiedName"])
-        ? { identifiedName: getString(result["identifiedName"]) }
-        : {}),
-      ...(typeof result["confidence"] === "number" ? { confidence: result["confidence"] } : {}),
-      mood: getString(result["mood"]) || "Attentive",
-      moodEmoji: getString(result["moodEmoji"]) || "👤",
-      distanceEstimate: getString(result["distanceEstimate"]) || "1 to 2 meters ahead",
-      actionDescription: getString(result["actionDescription"]) || "In front of camera",
-      source: "gemini",
-    };
-  } catch (err: unknown) {
-    console.error("Gemini face/mood identifier failed:", err);
-    const msg = getErrorMessage(err);
-
-    if (msg.includes("RATE_LIMIT") || msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED")) {
-      return {
-        speech: "Face scan rate limit reached. Please wait a few seconds before trying again.",
-        peopleCount: 1,
-        mood: "Cooling Down",
-        moodEmoji: "⏳",
-        distanceEstimate: "1 to 2 meters ahead",
-        actionDescription: "Rate limit active",
-        source: "spatial_fallback",
-      };
-    }
-
-    if (msg.includes("INVALID_KEY") || msg.includes("401") || msg.includes("403")) {
-      return {
-        speech:
-          "Your Gemini API key appears invalid or expired. Please check your key in Settings.",
-        peopleCount: 0,
-        mood: "Key Error",
-        moodEmoji: "🔑",
-        distanceEstimate: "N/A",
-        actionDescription: "Check Settings",
-        source: "spatial_fallback",
-      };
-    }
-  }
-
   return {
-    speech:
-      "No person detected in front of the camera. Please center your face in the camera view.",
-    peopleCount: 0,
-    mood: "Ready",
-    moodEmoji: "👤",
-    distanceEstimate: "N/A",
-    actionDescription: "Point camera towards face",
-    source: "spatial_fallback",
+    speech: data.speech,
+    peopleCount: data.peopleCount,
+    identifiedName: data.identifiedName || undefined,
+    mood: data.mood,
+    moodEmoji: data.moodEmoji,
+    distanceEstimate: data.distanceEstimate,
+    actionDescription: data.actionDescription,
+    source: "uniface",
   };
 }
 

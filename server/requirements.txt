@@ -13,3 +13,5 @@ matplotlib>=3.7.0
 sounddevice>=0.4.6
 pyttsx3>=2.90
 pyserial>=3.5.0
+# Local face analysis; Python 3.11+ required
+uniface[cpu]==4.2.1
