@@ -150,7 +150,10 @@
     transition:
       background-color 0.2s ease,
       color 0.2s ease;
+    /* clip, not hidden: hidden makes this a scroll container, which silently
+       breaks position: sticky for everything inside it. */
     overflow-x: hidden;
+    overflow-x: clip;
   }
 
   /* --- Light Canvas --- */
@@ -713,4 +716,123 @@ html.dark .glow-echo {
   z-index: 10;
   width: 100%;
   max-width: 26rem;
+}
+
+/* =========================================================
+   SCROLL — motion that answers the reader's scrolling
+   ========================================================= */
+
+/* Keeps the story's copy legible over the pinned 3D scene. */
+html.dark .story-veil {
+  background:
+    linear-gradient(90deg, rgba(5, 8, 13, 0.94) 0%, rgba(5, 8, 13, 0.72) 32%, transparent 62%),
+    linear-gradient(
+      180deg,
+      rgba(5, 8, 13, 0.6) 0%,
+      transparent 18%,
+      transparent 82%,
+      rgba(5, 8, 13, 0.7) 100%
+    );
+}
+
+html:not(.dark) .story-veil {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(245, 247, 250, 0.95) 0%,
+      rgba(245, 247, 250, 0.75) 32%,
+      transparent 62%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(245, 247, 250, 0.6) 0%,
+      transparent 18%,
+      transparent 82%,
+      rgba(245, 247, 250, 0.7) 100%
+    );
+}
+
+@media (max-width: 1023px) {
+  html.dark .story-veil {
+    background: linear-gradient(
+      180deg,
+      rgba(5, 8, 13, 0.55) 0%,
+      transparent 22%,
+      transparent 34%,
+      rgba(5, 8, 13, 0.95) 66%
+    );
+  }
+  html:not(.dark) .story-veil {
+    background: linear-gradient(
+      180deg,
+      rgba(245, 247, 250, 0.55) 0%,
+      transparent 22%,
+      transparent 34%,
+      rgba(245, 247, 250, 0.96) 66%
+    );
+  }
+}
+
+/* A zone's heading and copy settle in when the obstacle crosses into it. */
+@keyframes story-swap {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.story-swap {
+  animation: story-swap 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* The hero's copy lifts away as the camera flies into the field. */
+.hero-lift {
+  transform: translateY(calc(var(--hero-p, 0) * -110px));
+  opacity: calc(1 - var(--hero-p, 0) * 1.35);
+  will-change: transform, opacity;
+}
+
+/* Cards grow into place as they scroll into view, tied to scroll position
+   rather than a one-off trigger, so scrolling back reverses them. Browsers
+   without scroll timelines simply show the cards. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(72px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@supports (animation-timeline: view()) {
+  .rise-in {
+    animation: rise-in linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 32%;
+  }
+  .rise-in:nth-child(2) {
+    animation-range: entry 8% cover 40%;
+  }
+  .rise-in:nth-child(3) {
+    animation-range: entry 16% cover 48%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-swap,
+  .rise-in {
+    animation: none !important;
+  }
+  .hero-lift {
+    transform: none;
+    opacity: 1;
+  }
 }
