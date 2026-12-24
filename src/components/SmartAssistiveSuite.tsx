@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import {
   Sparkles,
   Compass,
-  Smile,
+  Users,
   Navigation,
   Eye,
   Banknote,
@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ObjectSeeker } from "@/components/ObjectSeeker";
 import { FaceMoodIdentifier } from "@/components/FaceMoodIdentifier";
+import { NameCards } from "@/components/NameCards";
 import { IndoorNavigator } from "@/components/IndoorNavigator";
 import { describeSurroundings, readCurrencyAndText } from "@/lib/aiVision";
 import { speak } from "@/lib/netrasense";
@@ -155,10 +156,12 @@ export function SmartAssistiveSuite({
       } else if (
         transcript.includes("who") ||
         transcript.includes("face") ||
-        transcript.includes("mood")
+        transcript.includes("mood") ||
+        transcript.includes("card") ||
+        transcript.includes("scan")
       ) {
         setActiveTab("face");
-        speak("Switched to Face and Mood Identifier.");
+        speak("Switched to Who's Here.");
       } else if (
         transcript.includes("navigate") ||
         transcript.includes("path") ||
@@ -264,7 +267,7 @@ export function SmartAssistiveSuite({
               Assistive Copilot Suite
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Find an item, read a face, follow a route indoors, or describe the scene
+              Find an item, find out who is with you, follow a route indoors, or describe the scene
             </p>
           </div>
         </div>
@@ -317,8 +320,8 @@ export function SmartAssistiveSuite({
               : "text-muted-foreground hover:text-foreground hover:bg-card/70"
           }`}
         >
-          <Smile className="size-4" />
-          <span>Face & Mood</span>
+          <Users className="size-4" />
+          <span>Who&apos;s Here</span>
         </button>
 
         <button
@@ -355,8 +358,13 @@ export function SmartAssistiveSuite({
           <ObjectSeeker currentDetections={normalizedDetections} isCameraActive={true} />
         )}
 
-        {/* TAB 2: FACE & MOOD */}
-        {activeTab === "face" && <FaceMoodIdentifier getFrameBase64={getFrameBase64} />}
+        {/* TAB 2: WHO'S HERE — name cards (QR) and face & mood */}
+        {activeTab === "face" && (
+          <div className="space-y-4">
+            <NameCards getFrameBase64={getFrameBase64} />
+            <FaceMoodIdentifier getFrameBase64={getFrameBase64} />
+          </div>
+        )}
 
         {/* TAB 3: INDOOR NAV */}
         {activeTab === "nav" && <IndoorNavigator getFrameBase64={getFrameBase64} />}
