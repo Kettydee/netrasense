@@ -31,6 +31,7 @@ import {
   DETECTED_OBJECTS,
   MAX_DISTANCE_CM,
   classifyDistance,
+  localDate,
   relativeTime,
   speak,
   threatStyles,
@@ -440,8 +441,8 @@ function DashboardPage() {
     setBrowserCameraActive(active);
   }, []);
 
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const today = localDate();
+  const yesterday = localDate(new Date(Date.now() - 86_400_000));
 
   // Local persistent state keyed by date for instant offline/guest/online sync
   const [localDailyDodged, setLocalDailyDodged] = useState<number>(() => {
@@ -518,6 +519,25 @@ function DashboardPage() {
     enabled: !!userId && !userId.startsWith("demo-"),
     queryFn: () => fetchDailyStats(userId),
   });
+  // Save assistance time once per minute (not once per camera detection).
+  const statsRowsRef = useRef(statsQuery.data);
+  statsRowsRef.current = statsQuery.data;
+  useEffect(() => {
+    if (sessionMinutes === 0 || !userId || userId.startsWith("demo-")) return;
+    const rows = statsRowsRef.current;
+    if (!rows) return; // never overwrite a total we have not loaded
+    const date = localDate();
+    const minutes = (rows.find((s) => s.date === date)?.active_session_minutes ?? 0) + 1;
+    void supabase
+      .from("daily_stats")
+      .upsert(
+        { user_id: userId, date, active_session_minutes: minutes },
+        { onConflict: "user_id,date" },
+      )
+      .then(({ error }) => {
+        if (!error) void queryClient.invalidateQueries({ queryKey: ["daily-stats", userId] });
+      });
+  }, [sessionMinutes, userId, queryClient]);
   // Single unified poll: /api/status returns hardware + sensor + ensemble
   const DEFAULT_STATUS: import("@/lib/sensor").UnifiedStatusResponse = {
     hardware: {
@@ -604,7 +624,9 @@ function DashboardPage() {
         // outdated distances.  Stale USB readings are excluded.
         const snapshot = sensorSnapshotRef.current;
         const usbDistance = snapshot.usbFresh ? (snapshot.webSerial?.distance_cm ?? null) : null;
-        const currentSensorDist = usbDistance ?? snapshot.hw?.ultrasonic?.distance_cm ?? null;
+        const currentSensorDist =
+          usbDistance ??
+          (snapshot.hw?.ultrasonic?.active ? snapshot.hw.ultrasonic.distance_cm : null);
         // telemetry_stream requires a real metric distance. A camera-only
         // detection remains visible through liveVision, but must not be stored
         // as a fabricated 0 cm ultrasonic encounter.
@@ -668,7 +690,6 @@ function DashboardPage() {
 
           const totalDodged = (todayStats?.obstacles_avoided ?? 0) + (isObstacle ? 1 : 0);
           const totalDistM = Number(todayStats?.safe_distance_walked_m ?? 0) + 15;
-          const totalMins = (todayStats?.active_session_minutes ?? 0) + 1;
 
           void Promise.resolve(
             supabase.from("daily_stats").upsert(
@@ -677,7 +698,6 @@ function DashboardPage() {
                 date: today,
                 obstacles_avoided: totalDodged,
                 safe_distance_walked_m: totalDistM,
-                active_session_minutes: totalMins,
               },
               { onConflict: "user_id,date" },
             ),
@@ -915,7 +935,7 @@ function DashboardPage() {
       detected_object: object,
       distance_cm: distance,
       threat_level: level,
-      action_taken: level === "Normal" ? "Logged" : "Haptic + voice alert issued",
+      action_taken: "Simulated reading",
     });
     if (error) {
       toast.error("Could not record the telemetry reading.");
@@ -925,7 +945,6 @@ function DashboardPage() {
     const isObstacle = level !== "Normal";
     const nextDodged = (prev?.obstacles_avoided ?? 0) + (isObstacle ? 1 : 0);
     const nextDist = Number(prev?.safe_distance_walked_m ?? 0) + 18;
-    const nextMins = (prev?.active_session_minutes ?? 0) + 1;
 
     setLocalDailyDodged((p) => p + (isObstacle ? 1 : 0));
     setLocalDailyDistM((p) => p + 18);
@@ -936,7 +955,6 @@ function DashboardPage() {
         date: today,
         obstacles_avoided: nextDodged,
         safe_distance_walked_m: nextDist,
-        active_session_minutes: nextMins,
       },
       { onConflict: "user_id,date" },
     );
@@ -968,7 +986,8 @@ function DashboardPage() {
   );
   const totalLifetimeMinutes = Math.max(
     localLifetimeMinutes,
-    historicalLifetimeMinutes + sessionMinutes,
+    // Signed-in minutes are already saved in the daily totals above.
+    historicalLifetimeMinutes + (userId.startsWith("demo-") ? sessionMinutes : 0),
   );
 
   const allIncidents: Telemetry[] = [
@@ -993,6 +1012,7 @@ function DashboardPage() {
     <AppShell
       title="Realtime Dashboard"
       description={`Live assistive telemetry${profileQuery.data?.full_name ? ` for ${profileQuery.data.full_name}` : ""}`}
+      sceneQuiet={browserCameraActive}
     >
       <OnboardingDialog open={needsOnboarding} />
 
