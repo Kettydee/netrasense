@@ -381,8 +381,8 @@ export function BlindsEyeLens({
       nextStream = await navigator.mediaDevices.getUserMedia({
         video: {
           deviceId: { exact: deviceId },
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
           frameRate: { ideal: 24, max: 30 },
         },
         audio: false,
