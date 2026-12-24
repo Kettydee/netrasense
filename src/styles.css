@@ -1,5 +1,60 @@
 @import "tailwindcss";
 
+/* The app toggles a .dark class, so dark: must follow the class, not the OS. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* =========================================================
+   TAILWIND THEME BRIDGE
+   Tailwind v4 only generates utilities for tokens declared here.
+   Without this block bg-primary, text-muted-foreground, border-border
+   and the rest resolve to nothing. `inline` keeps the var reference
+   live so switching .dark re-colours everything.
+   ========================================================= */
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+
+  --color-brass: hsl(var(--brass));
+  --color-live: hsl(var(--live));
+  --color-live-surface: hsl(var(--live-surface));
+  --color-live-border: hsl(var(--live-border));
+
+  /* Threat zones, shared by the meter, badges and logs */
+  --color-normal: hsl(var(--normal));
+  --color-warning: hsl(var(--warning));
+  --color-alarming: hsl(var(--alarming));
+  --color-collision: hsl(var(--collision));
+
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 0.25rem);
+  --radius-sm: calc(var(--radius) - 0.5rem);
+
+  --font-sans: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+}
+
 @layer base {
   /* =========================================================
      NETRASENSE OBSIDIAN COMMAND — LIGHT MODE
@@ -27,8 +82,20 @@
     --live-surface: 194 100% 97%;
     --live-border: 194 100% 85%;
 
+    --secondary: 210 20% 94%;
+    --secondary-foreground: 218 48% 9%;
+    --accent: 210 20% 94%;
+    --accent-foreground: 218 48% 9%;
+
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
+
+    --normal: 160 84% 39%; /* #10B981 */
+    --warning: 38 92% 50%; /* #F59E0B */
+    --alarming: 25 95% 53%; /* #F97316 */
+    --collision: 0 84% 60%; /* #EF4444 */
+
+    --brass: 36 64% 42%; /* #B07B1E — readable brass on white */
 
     --radius: 1rem;
   }
@@ -37,10 +104,12 @@
      NETRASENSE OBSIDIAN COMMAND — DARK MODE
      ========================================================= */
   .dark {
-    --background: 218 38% 4%; /* #070A0F */
+    --background: 217 45% 4%; /* #05080D — true void, lets glows read */
     --foreground: 210 33% 97%; /* #F4F7FA */
 
-    --card: 214 27% 7%; /* #0D1117 */
+    --brass: 40 77% 60%; /* #E8B44C — warm frame, from the logo */
+
+    --card: 214 41% 7%; /* #0A1018 */
     --card-foreground: 210 33% 97%;
 
     --popover: 214 27% 7%;
@@ -59,8 +128,18 @@
     --live-surface: 189 100% 8%;
     --live-border: 189 100% 25%;
 
+    --secondary: 216 32% 13%;
+    --secondary-foreground: 210 33% 97%;
+    --accent: 214 30% 15%;
+    --accent-foreground: 189 100% 68%;
+
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
+
+    --normal: 160 72% 48%;
+    --warning: 44 96% 60%;
+    --alarming: 25 95% 60%;
+    --collision: 0 91% 68%;
   }
 
   html,
@@ -71,7 +150,10 @@
     transition:
       background-color 0.2s ease,
       color 0.2s ease;
+    /* clip, not hidden: hidden makes this a scroll container, which silently
+       breaks position: sticky for everything inside it. */
     overflow-x: hidden;
+    overflow-x: clip;
   }
 
   /* --- Light Canvas --- */
@@ -93,34 +175,60 @@
 
 /* Light Mode Card Surfaces */
 html:not(.dark) aside {
-  background-color: #ffffff !important;
-  border-right: 1px solid #e6eaf0 !important;
+  background-color: rgba(255, 255, 255, 0.86) !important;
+  border-right: 1px solid rgba(11, 18, 32, 0.07) !important;
   color: #0b1220 !important;
+  backdrop-filter: blur(16px) saturate(1.1);
+  -webkit-backdrop-filter: blur(16px) saturate(1.1);
 }
 
 html:not(.dark) .surface-card,
 html:not(.dark) [class*="bg-card"] {
-  background-color: #ffffff !important;
-  border: 1px solid #e6eaf0 !important;
+  background-image: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.95),
+    rgba(248, 250, 252, 0.88)
+  ) !important;
+  background-color: rgba(255, 255, 255, 0.82) !important;
+  border: 1px solid rgba(11, 18, 32, 0.07) !important;
   color: #0b1220 !important;
-  box-shadow: 0 1px 3px rgba(11, 18, 32, 0.04) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 10px 30px -18px rgba(11, 18, 32, 0.3) !important;
   border-radius: var(--radius);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
 }
 
 /* Dark Mode Card Surfaces */
-html.dark aside {
-  background-color: #0d1117 !important;
-  border-right: 1px solid #202a36 !important;
-  color: #f4f7fa !important;
-}
-
 html.dark .surface-card,
 html.dark [class*="bg-card"] {
-  background-color: #0d1117 !important;
-  border: 1px solid #202a36 !important;
+  background-image: linear-gradient(
+    158deg,
+    rgba(20, 29, 42, 0.74),
+    rgba(8, 13, 20, 0.82)
+  ) !important;
+  background-color: rgba(10, 16, 24, 0.6) !important;
+  border: 1px solid rgba(94, 231, 255, 0.1) !important;
   color: #f4f7fa !important;
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.4) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 22px 48px -26px rgba(0, 0, 0, 0.95) !important;
   border-radius: var(--radius);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+}
+
+html.dark aside {
+  background-image: linear-gradient(
+    185deg,
+    rgba(14, 21, 32, 0.86),
+    rgba(6, 10, 16, 0.92)
+  ) !important;
+  background-color: rgba(8, 13, 20, 0.78) !important;
+  border-right: 1px solid rgba(94, 231, 255, 0.09) !important;
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
 }
 
 /* Elevated Surfaces */
@@ -301,7 +409,11 @@ html.dark ::-webkit-scrollbar-thumb {
   }
 
   /* Reset layout so the card fills the page */
-  html, body, #root, main, main > div {
+  html,
+  body,
+  #root,
+  main,
+  main > div {
     display: block !important;
     width: 100% !important;
     max-width: none !important;
@@ -403,4 +515,324 @@ html.dark ::-webkit-scrollbar-thumb {
 [data-lovable-badge],
 .lovable-badge {
   display: none !important;
+}
+
+/* =========================================================
+   TYPE — Space Grotesk carries display, Inter Tight the data
+   ========================================================= */
+.display {
+  font-family: "Space Grotesk", "Inter Tight", system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+
+.display-sm {
+  font-family: "Space Grotesk", "Inter Tight", system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* Measured readouts keep lining, tabular figures */
+.readout {
+  font-family: "Inter Tight", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.01em;
+}
+
+/* =========================================================
+   DEPTH — layers that sit over the WebGL scenes
+   ========================================================= */
+
+/* Holds a 3D canvas behind page content without catching clicks. */
+.scene-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.scene-layer > canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Keeps text legible over moving particles. */
+.scene-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+html.dark .scene-veil {
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(94, 231, 255, 0.08), transparent 55%),
+    radial-gradient(90% 60% at 12% 18%, rgba(5, 8, 13, 0.9), transparent 60%),
+    linear-gradient(
+      180deg,
+      rgba(5, 8, 13, 0.55) 0%,
+      rgba(5, 8, 13, 0.2) 42%,
+      rgba(5, 8, 13, 0.94) 100%
+    );
+}
+
+html:not(.dark) .scene-veil {
+  background:
+    radial-gradient(110% 70% at 50% 0%, rgba(0, 126, 167, 0.07), transparent 58%),
+    linear-gradient(
+      180deg,
+      rgba(245, 247, 250, 0.58) 0%,
+      rgba(245, 247, 250, 0.3) 45%,
+      rgba(245, 247, 250, 0.88) 100%
+    );
+}
+
+/* Fine grain so large dark areas do not band on cheap panels. */
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.4;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+}
+
+/* =========================================================
+   SIGNAL ACCENTS — cyan reads as live, brass as structure
+   ========================================================= */
+.rule-brass {
+  height: 1px;
+  border: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    hsl(var(--brass) / 0.55) 18%,
+    hsl(var(--brass) / 0.55) 82%,
+    transparent
+  );
+}
+
+.text-brass {
+  color: hsl(var(--brass));
+}
+
+html.dark .glow-echo {
+  text-shadow: 0 0 36px rgba(94, 231, 255, 0.4);
+}
+
+/* Card with a brass hairline across the top edge. */
+.card-brass {
+  position: relative;
+  overflow: hidden;
+}
+
+.card-brass::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, hsl(var(--brass) / 0.7), transparent);
+}
+
+/* Live indicator that breathes instead of blinking. */
+@keyframes echo-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+}
+
+.echo-dot {
+  animation: echo-breathe 2.4s ease-in-out infinite;
+}
+
+/* =========================================================
+   DISTANCE SCALE — the landing page's structural spine
+   ========================================================= */
+.zone-row {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, auto) 1fr;
+  gap: clamp(1rem, 4vw, 3rem);
+  align-items: start;
+  padding-block: clamp(1.75rem, 4vw, 2.75rem);
+  border-top: 1px solid hsl(var(--border));
+}
+
+.zone-row:first-child {
+  border-top: 0;
+}
+
+.zone-measure {
+  font-family: "Inter Tight", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+/* =========================================================
+   FOCUS — visible on every interactive element, both themes
+   ========================================================= */
+:where(a, button, [role="button"], input, select, textarea, summary):focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}
+
+/* Disable the WebGL canvases outright when motion is unwelcome. */
+@media (prefers-reduced-motion: reduce) {
+  .echo-dot {
+    animation: none !important;
+  }
+}
+
+/* =========================================================
+   AUTH — a single centred panel over the ambient field
+   ========================================================= */
+.auth-page {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: clamp(1.5rem, 5vw, 3.5rem) 1rem;
+  overflow: hidden;
+}
+
+.auth-panel {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  max-width: 26rem;
+}
+
+/* =========================================================
+   SCROLL — motion that answers the reader's scrolling
+   ========================================================= */
+
+/* Keeps the story's copy legible over the pinned 3D scene. */
+html.dark .story-veil {
+  background:
+    linear-gradient(90deg, rgba(5, 8, 13, 0.94) 0%, rgba(5, 8, 13, 0.72) 32%, transparent 62%),
+    linear-gradient(
+      180deg,
+      rgba(5, 8, 13, 0.6) 0%,
+      transparent 18%,
+      transparent 82%,
+      rgba(5, 8, 13, 0.7) 100%
+    );
+}
+
+html:not(.dark) .story-veil {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(245, 247, 250, 0.95) 0%,
+      rgba(245, 247, 250, 0.75) 32%,
+      transparent 62%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(245, 247, 250, 0.6) 0%,
+      transparent 18%,
+      transparent 82%,
+      rgba(245, 247, 250, 0.7) 100%
+    );
+}
+
+@media (max-width: 1023px) {
+  html.dark .story-veil {
+    background: linear-gradient(
+      180deg,
+      rgba(5, 8, 13, 0.55) 0%,
+      transparent 22%,
+      transparent 34%,
+      rgba(5, 8, 13, 0.95) 66%
+    );
+  }
+  html:not(.dark) .story-veil {
+    background: linear-gradient(
+      180deg,
+      rgba(245, 247, 250, 0.55) 0%,
+      transparent 22%,
+      transparent 34%,
+      rgba(245, 247, 250, 0.96) 66%
+    );
+  }
+}
+
+/* A zone's heading and copy settle in when the obstacle crosses into it. */
+@keyframes story-swap {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.story-swap {
+  animation: story-swap 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* The hero's copy lifts away as the camera flies into the field. */
+.hero-lift {
+  transform: translateY(calc(var(--hero-p, 0) * -110px));
+  opacity: calc(1 - var(--hero-p, 0) * 1.35);
+  will-change: transform, opacity;
+}
+
+/* Cards grow into place as they scroll into view, tied to scroll position
+   rather than a one-off trigger, so scrolling back reverses them. Browsers
+   without scroll timelines simply show the cards. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(72px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@supports (animation-timeline: view()) {
+  .rise-in {
+    animation: rise-in linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 32%;
+  }
+  .rise-in:nth-child(2) {
+    animation-range: entry 8% cover 40%;
+  }
+  .rise-in:nth-child(3) {
+    animation-range: entry 16% cover 48%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-swap,
+  .rise-in {
+    animation: none !important;
+  }
+  .hero-lift {
+    transform: none;
+    opacity: 1;
+  }
 }

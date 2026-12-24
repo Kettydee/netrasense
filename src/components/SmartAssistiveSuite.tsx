@@ -264,7 +264,7 @@ export function SmartAssistiveSuite({
               Assistive Copilot Suite
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Spatial Object Seeker, Face Emotion, Indoor Nav & Scene Reader
+              Find an item, read a face, follow a route indoors, or describe the scene
             </p>
           </div>
         </div>

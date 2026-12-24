@@ -158,7 +158,7 @@ export function IndoorNavigator({ getFrameBase64 }: IndoorNavigatorProps) {
 
             {navResult && (
               <Badge
-                className={`text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 ${
+                className={`text-[11px] font-semibold px-2.5 py-0.5 ${
                   navResult.clearanceStatus === "Safe"
                     ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
                     : navResult.clearanceStatus === "Caution"
@@ -178,7 +178,7 @@ export function IndoorNavigator({ getFrameBase64 }: IndoorNavigatorProps) {
                 <div className="flex items-start gap-3.5 rounded-2xl border border-border/80 bg-card/80 p-4 shadow-xs">
                   <Footprints className="size-6 shrink-0 text-sky-400 mt-0.5" />
                   <div>
-                    <span className="text-xs font-black text-sky-400 uppercase tracking-wider">
+                    <span className="text-xs font-black text-sky-400 font-semibold">
                       Current Action
                     </span>
                     <p className="text-sm sm:text-base font-bold text-foreground mt-1 leading-snug">

@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
-  Footprints,
+  Ruler,
   PartyPopper,
   PhoneCall,
   Radar,
-  Radio,
   TrendingDown,
   TrendingUp,
   Volume2,
@@ -18,7 +17,9 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { OnboardingDialog } from "@/components/OnboardingDialog";
 import { BlindsEyeLens } from "@/components/BlindsEyeLens";
-import { RadarVisualization } from "@/components/RadarVisualization";
+import { RadarScene } from "@/components/three/Scene";
+import type { RadarTarget } from "@/components/three/Radar3D";
+import type { VisionDetection } from "@/components/BlindsEyeLens";
 import { CuteLeafLoader } from "@/components/CuteLeafLoader";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -31,6 +32,8 @@ import {
   DETECTED_OBJECTS,
   MAX_DISTANCE_CM,
   classifyDistance,
+  localDate,
+  prettyStatus,
   relativeTime,
   speak,
   threatStyles,
@@ -198,7 +201,7 @@ function DistanceMeter({
           y="108"
           textAnchor="middle"
           fill="#94a3b8"
-          className="text-xs font-bold uppercase tracking-widest"
+          className="text-xs font-semibold"
           style={{ fill: "#94a3b8" }}
         >
           {hasData ? "cm" : "no data"}
@@ -290,9 +293,7 @@ function EnsembleSignalCard({ ensemble }: { ensemble: EnsembleBreakdown }) {
   return (
     <div className="rounded-xl border border-border bg-surface-elevated p-4">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-extrabold uppercase tracking-widest text-muted-foreground">
-          Ensemble Signal Fusion
-        </h3>
+        <h3 className="display-sm text-sm">Ensemble Signal Fusion</h3>
         <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
           {ensemble.sensing_state ?? "SENSING STATE UNKNOWN"}
         </span>
@@ -369,9 +370,7 @@ function EnsembleSignalCard({ ensemble }: { ensemble: EnsembleBreakdown }) {
 
           {/* Fused result footer */}
           <div className="mt-3 flex items-center justify-between rounded-lg border border-cyan-500/30 bg-cyan-500/5 px-3 py-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-cyan-400">
-              Fused Result
-            </span>
+            <span className="text-[11px] font-semibold text-primary">Fused Result</span>
             <div className="flex items-center gap-3">
               <span className="font-mono text-sm font-black text-foreground tabular-nums">
                 {ensemble.fused_distance_cm !== null
@@ -411,6 +410,7 @@ function DashboardPage() {
   const [webSerialData, setWebSerialData] = useState<WebSerialReading | null>(null);
   const [isWebSerialConnected, setIsWebSerialConnected] = useState(false);
   const [browserCameraActive, setBrowserCameraActive] = useState(false);
+  const [cameraContacts, setCameraContacts] = useState<VisionDetection[]>([]);
 
   // Latest hardware/USB snapshot for memoized callbacks (see handleVisionTelemetry).
   const sensorSnapshotRef = useRef<{
@@ -438,25 +438,21 @@ function DashboardPage() {
 
   const handleCameraStatusChange = useCallback((active: boolean) => {
     setBrowserCameraActive(active);
+    if (!active) setCameraContacts([]);
   }, []);
 
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const handleCameraDetections = useCallback((items: VisionDetection[]) => {
+    setCameraContacts(items.slice(0, 8));
+  }, []);
+
+  const today = localDate();
+  const yesterday = localDate(new Date(Date.now() - 86_400_000));
 
   // Local persistent state keyed by date for instant offline/guest/online sync
   const [localDailyDodged, setLocalDailyDodged] = useState<number>(() => {
     if (typeof window !== "undefined") {
       return Number(
         window.localStorage.getItem(`netrasense:dodged_${userId || "guest"}_${today}`) || 0,
-      );
-    }
-    return 0;
-  });
-
-  const [localDailyDistM, setLocalDailyDistM] = useState<number>(() => {
-    if (typeof window !== "undefined") {
-      return Number(
-        window.localStorage.getItem(`netrasense:dist_${userId || "guest"}_${today}`) || 0,
       );
     }
     return 0;
@@ -518,6 +514,25 @@ function DashboardPage() {
     enabled: !!userId && !userId.startsWith("demo-"),
     queryFn: () => fetchDailyStats(userId),
   });
+  // Save assistance time once per minute (not once per camera detection).
+  const statsRowsRef = useRef(statsQuery.data);
+  statsRowsRef.current = statsQuery.data;
+  useEffect(() => {
+    if (sessionMinutes === 0 || !userId || userId.startsWith("demo-")) return;
+    const rows = statsRowsRef.current;
+    if (!rows) return; // never overwrite a total we have not loaded
+    const date = localDate();
+    const minutes = (rows.find((s) => s.date === date)?.active_session_minutes ?? 0) + 1;
+    void supabase
+      .from("daily_stats")
+      .upsert(
+        { user_id: userId, date, active_session_minutes: minutes },
+        { onConflict: "user_id,date" },
+      )
+      .then(({ error }) => {
+        if (!error) void queryClient.invalidateQueries({ queryKey: ["daily-stats", userId] });
+      });
+  }, [sessionMinutes, userId, queryClient]);
   // Single unified poll: /api/status returns hardware + sensor + ensemble
   const DEFAULT_STATUS: import("@/lib/sensor").UnifiedStatusResponse = {
     hardware: {
@@ -604,7 +619,9 @@ function DashboardPage() {
         // outdated distances.  Stale USB readings are excluded.
         const snapshot = sensorSnapshotRef.current;
         const usbDistance = snapshot.usbFresh ? (snapshot.webSerial?.distance_cm ?? null) : null;
-        const currentSensorDist = usbDistance ?? snapshot.hw?.ultrasonic?.distance_cm ?? null;
+        const currentSensorDist =
+          usbDistance ??
+          (snapshot.hw?.ultrasonic?.active ? snapshot.hw.ultrasonic.distance_cm : null);
         // telemetry_stream requires a real metric distance. A camera-only
         // detection remains visible through liveVision, but must not be stored
         // as a fabricated 0 cm ultrasonic encounter.
@@ -612,7 +629,6 @@ function DashboardPage() {
         const currentThreat = classifyDistance(currentSensorDist);
         const isObstacle = currentThreat !== "Normal";
         let newDodged = localDailyDodged;
-        const newDist = localDailyDistM + 15;
 
         if (isObstacle) {
           newDodged += 1;
@@ -623,14 +639,6 @@ function DashboardPage() {
               String(newDodged),
             );
           }
-        }
-
-        setLocalDailyDistM(newDist);
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem(
-            `netrasense:dist_${userId || "guest"}_${today}`,
-            String(newDist),
-          );
         }
 
         const newIncident: Telemetry = {
@@ -667,8 +675,6 @@ function DashboardPage() {
             });
 
           const totalDodged = (todayStats?.obstacles_avoided ?? 0) + (isObstacle ? 1 : 0);
-          const totalDistM = Number(todayStats?.safe_distance_walked_m ?? 0) + 15;
-          const totalMins = (todayStats?.active_session_minutes ?? 0) + 1;
 
           void Promise.resolve(
             supabase.from("daily_stats").upsert(
@@ -676,8 +682,6 @@ function DashboardPage() {
                 user_id: userId,
                 date: today,
                 obstacles_avoided: totalDodged,
-                safe_distance_walked_m: totalDistM,
-                active_session_minutes: totalMins,
               },
               { onConflict: "user_id,date" },
             ),
@@ -691,7 +695,7 @@ function DashboardPage() {
         }
       }
     },
-    [userId, today, todayStats, localDailyDodged, localDailyDistM, queryClient],
+    [userId, today, todayStats, localDailyDodged, queryClient],
   );
 
   useEffect(() => {
@@ -768,6 +772,8 @@ function DashboardPage() {
   const arduinoStatus = isWebSerialConnected
     ? "CONNECTED (USB)"
     : (hw?.arduino?.status ?? "DISCONNECTED");
+  // Substring checks are unsafe here: "DISCONNECTED" contains "CONNECTED".
+  const isArduinoConnected = isWebSerialConnected || /^CONNECTED\b/.test(hw?.arduino?.status ?? "");
   const systemStatus = isWebSerialConnected ? "ONLINE" : (hw?.system?.status ?? "NO HARDWARE");
 
   // Ensemble signal breakdown (from unified /api/status)
@@ -915,7 +921,7 @@ function DashboardPage() {
       detected_object: object,
       distance_cm: distance,
       threat_level: level,
-      action_taken: level === "Normal" ? "Logged" : "Haptic + voice alert issued",
+      action_taken: "Simulated reading",
     });
     if (error) {
       toast.error("Could not record the telemetry reading.");
@@ -924,19 +930,14 @@ function DashboardPage() {
     const prev = todayStats;
     const isObstacle = level !== "Normal";
     const nextDodged = (prev?.obstacles_avoided ?? 0) + (isObstacle ? 1 : 0);
-    const nextDist = Number(prev?.safe_distance_walked_m ?? 0) + 18;
-    const nextMins = (prev?.active_session_minutes ?? 0) + 1;
 
     setLocalDailyDodged((p) => p + (isObstacle ? 1 : 0));
-    setLocalDailyDistM((p) => p + 18);
 
     const { error: statsError } = await supabase.from("daily_stats").upsert(
       {
         user_id: userId,
         date: today,
         obstacles_avoided: nextDodged,
-        safe_distance_walked_m: nextDist,
-        active_session_minutes: nextMins,
       },
       { onConflict: "user_id,date" },
     );
@@ -954,13 +955,6 @@ function DashboardPage() {
   const obstaclesToday = Math.max(todayStats?.obstacles_avoided ?? 0, localDailyDodged);
   const obstacleTrend = obstaclesToday - (yesterdayStats?.obstacles_avoided ?? 0);
 
-  // 2. Safe distance explored TODAY (refreshes to 0 on next day)
-  const distanceWalkedTodayM = Math.max(
-    Number(todayStats?.safe_distance_walked_m ?? 0),
-    localDailyDistM,
-  );
-  const distanceKm = (distanceWalkedTodayM / 1000).toFixed(2);
-
   // 3. Active assistance time LIFETIME (from account creation until account deletion)
   const historicalLifetimeMinutes = (statsQuery.data ?? []).reduce(
     (acc, curr) => acc + (curr.active_session_minutes || 0),
@@ -968,13 +962,54 @@ function DashboardPage() {
   );
   const totalLifetimeMinutes = Math.max(
     localLifetimeMinutes,
-    historicalLifetimeMinutes + sessionMinutes,
+    // Signed-in minutes are already saved in the daily totals above.
+    historicalLifetimeMinutes + (userId.startsWith("demo-") ? sessionMinutes : 0),
   );
+
+  const radarTargets = useMemo<RadarTarget[]>(() => {
+    const out: RadarTarget[] = [];
+
+    // The ultrasonic sensor faces forward and returns a real distance.
+    if (hasSensorData && liveDistance !== null) {
+      out.push({
+        id: "sensor",
+        label: currentObject,
+        distanceCm: liveDistance,
+        direction: "center",
+        threat: level,
+        ranged: true,
+      });
+    }
+
+    // The camera gives a bearing but never a distance, so these sit at a
+    // nominal radius and are drawn hollow.
+    const hasMeasuredCentre = out.length > 0;
+    for (const contact of cameraContacts) {
+      if (contact.direction === "center" && hasMeasuredCentre) continue;
+      out.push({
+        id: `camera-${contact.direction}-${contact.label}`,
+        label: contact.label,
+        distanceCm: 230,
+        direction: contact.direction,
+        threat: "Normal",
+        ranged: false,
+      });
+    }
+    return out;
+  }, [hasSensorData, liveDistance, currentObject, level, cameraContacts]);
 
   const allIncidents: Telemetry[] = [
     ...liveIncidents,
     ...(telemetryQuery.data ?? []).filter((t) => !liveIncidents.some((li) => li.id === t.id)),
   ].slice(0, 5);
+
+  // The closest the wearer came to anything today, from logged readings only.
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const todaysMeasured = allIncidents
+    .filter((t) => t.distance_cm !== null && new Date(t.created_at) >= startOfToday)
+    .map((t) => Number(t.distance_cm));
+  const closestApproachCm = todaysMeasured.length > 0 ? Math.min(...todaysMeasured) : null;
 
   if (telemetryQuery.isLoading || statsQuery.isLoading) {
     return (
@@ -993,10 +1028,122 @@ function DashboardPage() {
     <AppShell
       title="Realtime Dashboard"
       description={`Live assistive telemetry${profileQuery.data?.full_name ? ` for ${profileQuery.data.full_name}` : ""}`}
+      sceneQuiet={browserCameraActive}
     >
       <OnboardingDialog open={needsOnboarding} />
 
-      {/* --- TOP METRICS CARDS ROW --- */}
+      {/* --- LIVE SPATIAL PICTURE --- */}
+      <section aria-labelledby="radar-heading" className="mb-5">
+        <h2 id="radar-heading" className="sr-only">
+          Live proximity radar
+        </h2>
+
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+          <div className="surface-card card-brass relative overflow-hidden p-0">
+            <div className="flex items-center justify-between gap-3 px-5 pt-4">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`size-2 rounded-full ${hasSensorData ? "echo-dot bg-primary" : "bg-muted-foreground/50"}`}
+                  aria-hidden="true"
+                />
+                <p className="display-sm text-sm">Proximity radar</p>
+              </div>
+              <p className="readout text-xs text-muted-foreground">{sensorFreshnessText}</p>
+            </div>
+
+            <RadarScene
+              targets={radarTargets}
+              paused={!browserCameraActive && !hasSensorData}
+              className="h-[clamp(17rem,36vh,24rem)] w-full"
+            />
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/60 px-5 py-3 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+                Measured by sensor
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span
+                  className="size-2 rounded-full border border-primary/60 bg-primary/25"
+                  aria-hidden="true"
+                />
+                Seen by camera, distance unknown
+              </span>
+              <span className="readout ml-auto">Rings at 50 · 100 · 300 · 400 cm</span>
+            </div>
+          </div>
+
+          {/* Big readout: the one number a caregiver checks first */}
+          <div className="surface-card flex flex-col p-5">
+            <p className="text-sm text-muted-foreground">Nearest obstacle ahead</p>
+
+            {hasSensorData && liveDistance !== null ? (
+              <div className="mt-3 flex items-baseline gap-2">
+                <span
+                  className={`readout text-[clamp(3rem,8vw,4.5rem)] font-bold leading-none ${threatStyles[level].text}`}
+                >
+                  {Math.round(liveDistance)}
+                </span>
+                <span className="readout text-lg text-muted-foreground">cm</span>
+              </div>
+            ) : (
+              <p className="mt-4 text-lg text-muted-foreground">
+                No distance reading — connect the ultrasonic sensor.
+              </p>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span
+                className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                  hasSensorData
+                    ? threatStyles[level].badge
+                    : "border border-border bg-muted text-muted-foreground"
+                }`}
+              >
+                {hasSensorData ? level : "No sensor data"}
+              </span>
+              {hasSensorData && (
+                <span className="truncate text-sm text-muted-foreground">{currentObject}</span>
+              )}
+            </div>
+
+            <hr className="rule-brass my-5" />
+
+            <p className="text-sm text-muted-foreground">
+              Contacts
+              <span className="readout ml-2 text-foreground">{radarTargets.length}</span>
+            </p>
+
+            <ul className="mt-3 flex-1 space-y-2 overflow-y-auto">
+              {radarTargets.length === 0 && (
+                <li className="text-sm text-muted-foreground">
+                  Nothing detected. Connect the sensor or open the camera below.
+                </li>
+              )}
+              {radarTargets.map((target) => (
+                <li
+                  key={target.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`size-2 shrink-0 rounded-full ${target.ranged ? threatStyles[target.threat].bar : "border border-primary/60 bg-primary/25"}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-sm font-medium">{target.label}</span>
+                  </span>
+                  <span className="readout shrink-0 text-xs text-muted-foreground">
+                    {target.ranged ? `${Math.round(target.distanceCm)} cm` : "range unknown"}
+                    <span className="ml-2">{target.direction}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* --- DAILY TOTALS --- */}
       <section aria-labelledby="stats-heading" className="mb-6">
         <h2 id="stats-heading" className="sr-only">
           Navigation statistics
@@ -1004,7 +1151,7 @@ function DashboardPage() {
         {statsQuery.isLoading ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-32 rounded-xl" />
+              <Skeleton key={i} className="h-24 rounded-xl" />
             ))}
           </div>
         ) : (
@@ -1021,10 +1168,14 @@ function DashboardPage() {
               }
             />
             <StatCard
-              icon={Footprints}
-              label="Safe distance explored"
-              value={`${distanceKm} km`}
-              sub="Navigated with assistance today"
+              icon={Ruler}
+              label="Closest approach today"
+              value={closestApproachCm === null ? "\u2014" : `${Math.round(closestApproachCm)} cm`}
+              sub={
+                closestApproachCm === null
+                  ? "No readings logged yet today"
+                  : "Nearest measured obstacle"
+              }
             />
             <StatCard
               icon={Activity}
@@ -1043,89 +1194,25 @@ function DashboardPage() {
             <h2 id="vision-heading" className="sr-only">
               Blind's Eye Visual Recognition
             </h2>{" "}
-            <BlindsEyeLens onVisionTelemetry={handleVisionTelemetry} />
+            <BlindsEyeLens
+              onVisionTelemetry={handleVisionTelemetry}
+              onDetections={handleCameraDetections}
+              onCameraStatusChange={handleCameraStatusChange}
+            />
           </section>
 
           {/* --- LIVE ENVIRONMENT COMMAND SECTION --- */}
           <section aria-labelledby="live-heading" className="surface-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="size-2.5 rounded-full bg-cyan-400 animate-pulse" />
-                  <h2 id="live-heading" className="text-xl font-bold tracking-tight">
-                    LIVE ENVIRONMENT
-                  </h2>
-                </div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mt-1">
-                  Active Obstacle Telemetry & Spatial Positioning
+                <h2 id="live-heading" className="display-sm text-lg">
+                  Sensor detail
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  The exact reading behind the radar, and what the system will say out loud.
                 </p>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
-                    isObstacleWarning
-                      ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
-                      : isObstacleClear
-                        ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                        : isSensorError
-                          ? "bg-rose-500/15 text-rose-400 border border-rose-500/30"
-                          : "bg-zinc-500/15 text-zinc-400 border border-zinc-500/30"
-                  }`}
-                >
-                  <Radio aria-hidden="true" className="size-3.5" />
-                  <span>
-                    {isObstacleWarning
-                      ? "OBSTACLE WARNING"
-                      : isObstacleClear
-                        ? "PATHWAY CLEAR"
-                        : isSensorError
-                          ? "SENSOR ERROR"
-                          : "SENSOR UNAVAILABLE"}
-                  </span>
-                  <span className="text-[10px] opacity-75 font-mono">({sensorFreshnessText})</span>
-                </span>
-                <span
-                  className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-black uppercase tracking-wider border ${
-                    !hasSensorData
-                      ? "bg-zinc-500/10 text-zinc-400 border-zinc-500/30"
-                      : level === "Collision"
-                        ? "bg-rose-500/20 text-rose-400 border-rose-500/40 animate-pulse"
-                        : level === "Alarming"
-                          ? "bg-orange-500/20 text-orange-400 border-orange-500/40"
-                          : level === "Warning"
-                            ? "bg-amber-500/20 text-amber-400 border-amber-500/40"
-                            : "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                  }`}
-                >
-                  {hasSensorData ? (
-                    level === "Collision" ? (
-                      <>
-                        <span aria-hidden="true">🔴</span>
-                        <span>ALERT (COLLISION)</span>
-                      </>
-                    ) : level === "Alarming" ? (
-                      <>
-                        <span aria-hidden="true">🟠</span>
-                        <span>ALERT (ALARM)</span>
-                      </>
-                    ) : level === "Warning" ? (
-                      <>
-                        <span aria-hidden="true">🟡</span>
-                        <span>WARNING</span>
-                      </>
-                    ) : (
-                      <>
-                        <span aria-hidden="true">🟢</span>
-                        <span>NORMAL</span>
-                      </>
-                    )
-                  ) : (
-                    <span>⚪ {NO_DATA_SENTINEL}</span>
-                  )}
-                  <span className="text-[10px] opacity-75 font-mono">({sensorFreshnessText})</span>
-                </span>
-              </div>
+              <span className="readout text-xs text-muted-foreground">{sensorFreshnessText}</span>
             </div>
 
             <div aria-live="polite" className="mt-3 text-base font-semibold">
@@ -1214,70 +1301,46 @@ function DashboardPage() {
         <div className="space-y-6">
           {/* DEVICE STATUS CARD — all values from runtime state */}
           <section aria-labelledby="device-status-heading" className="surface-card p-5">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h2
-                id="device-status-heading"
-                className="text-xs font-extrabold uppercase tracking-widest text-muted-foreground"
-              >
-                DEVICE STATUS
+            <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
+              <h2 id="device-status-heading" className="display-sm text-sm">
+                Device
               </h2>
-              <div className="flex items-center gap-2">
-                {isWebSerialConnected ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 border-rose-500/40 text-rose-400 hover:bg-rose-500/10 text-xs px-2.5 font-bold"
-                    onClick={() => webSerialManager.disconnect()}
-                  >
-                    Disconnect USB
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 text-xs px-2.5 font-bold flex items-center gap-1 shadow-sm"
-                    onClick={() => webSerialManager.connect()}
-                    title="Direct in-browser USB connection (Zero Python / Zero Terminal needed)"
-                  >
-                    🔌 Connect USB
-                  </Button>
-                )}
+              <span
+                className={`flex items-center gap-2 text-xs font-semibold ${
+                  systemStatus === "ONLINE" ? "text-normal" : "text-muted-foreground"
+                }`}
+              >
                 <span
-                  className={`flex items-center gap-1.5 text-xs font-bold ${
-                    systemStatus === "ONLINE" ? "text-emerald-400" : "text-zinc-400"
+                  className={`size-2 rounded-full ${
+                    systemStatus === "ONLINE" ? "echo-dot bg-normal" : "bg-muted-foreground/60"
                   }`}
-                >
-                  <span
-                    className={`size-2 rounded-full ${
-                      systemStatus === "ONLINE" ? "bg-emerald-400 animate-pulse" : "bg-zinc-400"
-                    }`}
-                  />
-                  {systemStatus === "ONLINE"
-                    ? isWebSerialConnected
-                      ? "ONLINE (USB)"
-                      : "ONLINE"
-                    : "NO HARDWARE"}
-                </span>
-              </div>
+                  aria-hidden="true"
+                />
+                {systemStatus === "ONLINE"
+                  ? isWebSerialConnected
+                    ? "Online over USB"
+                    : "Online"
+                  : "No hardware"}
+              </span>
             </div>
 
             <ul className="mt-3 divide-y divide-border/60 text-sm">
               {/* Arduino Serial */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">Arduino Serial</span>
+                <span className="text-muted-foreground font-medium">Arduino serial</span>
                 <span
-                  className={`font-mono text-xs font-bold ${
-                    arduinoStatus.includes("CONNECTED") ? "text-emerald-400" : "text-zinc-400"
+                  className={`readout text-xs font-semibold ${
+                    isArduinoConnected ? "text-normal" : "text-muted-foreground"
                   }`}
                 >
-                  {arduinoStatus}
+                  {prettyStatus(arduinoStatus)}
                 </span>
               </li>
               {/* HC-SR04 Ultrasonic */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">HC-SR04 Ultrasonic</span>
+                <span className="text-muted-foreground font-medium">HC-SR04 ultrasonic</span>
                 <span
-                  className={`font-mono text-xs font-bold ${
+                  className={`readout text-xs font-semibold ${
                     isObstacleWarning
                       ? "text-amber-400"
                       : isObstacleClear
@@ -1289,26 +1352,26 @@ function DashboardPage() {
                 >
                   {isWebSerialConnected
                     ? !isWebSerialFresh
-                      ? "SENSOR UNAVAILABLE (USB)"
+                      ? "No reading (USB)"
                       : webSerialData
                         ? isObstacleWarning
-                          ? "OBSTACLE WARNING (USB)"
-                          : "CLEAR (USB)"
-                        : "CONNECTED · NO READINGS"
+                          ? "Obstacle ahead (USB)"
+                          : "Clear (USB)"
+                        : "Connected, no readings"
                     : obstacleState === "OBSTACLE_WARNING"
-                      ? "OBSTACLE WARNING"
+                      ? "Obstacle ahead"
                       : obstacleState === "CLEAR"
-                        ? "CLEAR"
+                        ? "Clear"
                         : obstacleState === "SENSOR_ERROR"
-                          ? "SENSOR ERROR"
-                          : "SENSOR UNAVAILABLE"}
+                          ? "Sensor error"
+                          : "No reading"}
                 </span>
               </li>
               {/* Camera Stream */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">Camera Stream</span>
+                <span className="text-muted-foreground font-medium">Camera</span>
                 <span
-                  className={`font-mono text-xs font-bold ${
+                  className={`readout text-xs font-semibold ${
                     cameraStatus === "ACTIVE"
                       ? "text-emerald-400"
                       : cameraStatus === "ERROR"
@@ -1317,27 +1380,29 @@ function DashboardPage() {
                   }`}
                 >
                   {browserCameraActive
-                    ? "ACTIVE (BROWSER)"
+                    ? "Active in browser"
                     : cameraStatus === "ACTIVE"
-                      ? `ACTIVE (${hw?.camera?.fps?.toFixed(0) ?? 0} FPS)`
-                      : cameraStatus}
+                      ? `Active · ${hw?.camera?.fps?.toFixed(0) ?? 0} FPS`
+                      : prettyStatus(cameraStatus)}
                 </span>
               </li>
               {/* AI Engine */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">AI Engine</span>
+                <span className="text-muted-foreground font-medium">AI engine</span>
                 <span
-                  className={`font-mono text-xs font-bold ${
+                  className={`readout text-xs font-semibold ${
                     aiProcessing ? "text-cyan-400" : aiLoaded ? "text-amber-400" : "text-zinc-400"
                   }`}
                 >
-                  {hw?.ai?.model ? `${hw.ai.model} · ${aiStatus}` : aiStatus}
+                  {hw?.ai?.model
+                    ? `${hw.ai.model} · ${prettyStatus(aiStatus)}`
+                    : prettyStatus(aiStatus)}
                 </span>
               </li>
               {/* Last Telemetry Sync */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">Last Telemetry Sync</span>
-                <span className="font-mono text-xs text-muted-foreground">
+                <span className="text-muted-foreground font-medium">Last reading</span>
+                <span className="readout text-xs text-muted-foreground">
                   {isWebSerialConnected
                     ? webSerialAgeSeconds !== null && isWebSerialFresh
                       ? `${webSerialAgeSeconds.toFixed(1)}s ago`
@@ -1352,16 +1417,16 @@ function DashboardPage() {
             {!isWebSerialConnected ? (
               <Button
                 size="default"
-                className="w-full mt-4 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 py-2.5 rounded-xl cursor-pointer"
+                className="mt-4 w-full"
                 onClick={() => webSerialManager.connect()}
               >
-                <span>🔌 Connect USB</span>
+                <span>Connect USB</span>
               </Button>
             ) : (
               <Button
                 size="default"
                 variant="outline"
-                className="w-full mt-4 border-rose-500/50 text-rose-400 hover:bg-rose-500/10 font-bold flex items-center justify-center gap-2 py-2.5 rounded-xl cursor-pointer"
+                className="mt-4 w-full border-destructive/40 text-destructive hover:bg-destructive/10"
                 onClick={() => webSerialManager.disconnect()}
               >
                 <span>Disconnect USB</span>

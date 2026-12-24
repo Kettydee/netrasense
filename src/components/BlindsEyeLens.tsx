@@ -1,3 +1,4 @@
+import { confirmDetections, type RawDetection } from "@/lib/detectionFilter";
 import React, { useRef, useEffect, useState, useCallback } from "react";
 
 import {
@@ -18,6 +19,17 @@ import { CAMERA_STREAM_URL_KEY } from "@/components/CameraFeed";
 import { VoiceSelector } from "@/components/VoiceSelector";
 import { CameraDeviceSelector } from "@/components/CameraDeviceSelector";
 import { speak } from "@/lib/netrasense";
+import { serverAuthHeaders, withServerToken } from "@/lib/sensor";
+import {
+  DETECTOR_INPUT_SIZE,
+  getLoadReport,
+  loadAccurateDetector,
+  loadFastDetector,
+  onDetectorPhase,
+  preloadDetector,
+  type LoadPhase,
+} from "@/lib/detectorLoader";
+import { identifyMainObject } from "@/lib/aiVision";
 import { SmartAssistiveSuite } from "@/components/SmartAssistiveSuite";
 
 interface YoloDetection {
@@ -44,15 +56,31 @@ interface YoloStatus {
 
 export interface VisionTelemetryEvent {
   object: string;
+  direction: "left" | "center" | "right";
+}
+
+/** A frame's worth of detections, for the proximity radar. */
+export interface VisionDetection {
+  label: string;
+  direction: "left" | "center" | "right";
 }
 
 interface BlindsEyeLensProps {
   onVisionTelemetry?: (event: VisionTelemetryEvent) => void;
+  onDetections?: (items: VisionDetection[]) => void;
   onCameraStatusChange?: (active: boolean) => void;
 }
 
+const PHASE_TEXT: Record<LoadPhase, string> = {
+  runtime: "Starting the detector…",
+  disk: "Loading the saved model from this device…",
+  download: "Downloading the model, first time only…",
+  ready: "Ready",
+};
+
 export function BlindsEyeLens({
   onVisionTelemetry,
+  onDetections,
   onCameraStatusChange,
 }: BlindsEyeLensProps = {}) {
   const [engineMode, setEngineMode] = useState<"yolo" | "browser">("browser");
@@ -85,10 +113,15 @@ export function BlindsEyeLens({
   const cameraSessionRef = useRef(0);
   const [cameraSession, setCameraSession] = useState(0);
   const browserInferenceBusyRef = useRef(false);
+  const recentFramesRef = useRef<RawDetection[][]>([]);
+  const inferenceTimesRef = useRef<number[]>([]);
+  const upgradeDecidedRef = useRef(false);
   const browserDetectionSignatureRef = useRef("");
   const lastTelemetryRef = useRef<{ object: string; at: number } | null>(null);
   const onVisionTelemetryRef = useRef(onVisionTelemetry);
   onVisionTelemetryRef.current = onVisionTelemetry;
+  const onDetectionsRef = useRef(onDetections);
+  onDetectionsRef.current = onDetections;
 
   useEffect(() => {
     // Report either camera source shown by this component: browser camera or YOLO server stream.
@@ -104,13 +137,16 @@ export function BlindsEyeLens({
   const announcedObjectsRef = useRef<Map<string, number>>(new Map());
   const lastSeenObjectsRef = useRef<Map<string, number>>(new Map());
 
-  const reportVisionTelemetry = useCallback((object: string) => {
-    const now = Date.now();
-    const last = lastTelemetryRef.current;
-    if (last?.object === object && now - last.at < 3500) return;
-    lastTelemetryRef.current = { object, at: now };
-    onVisionTelemetryRef.current?.({ object });
-  }, []);
+  const reportVisionTelemetry = useCallback(
+    (object: string, direction: "left" | "center" | "right") => {
+      const now = Date.now();
+      const last = lastTelemetryRef.current;
+      if (last?.object === object && now - last.at < 3500) return;
+      lastTelemetryRef.current = { object, at: now };
+      onVisionTelemetryRef.current?.({ object, direction });
+    },
+    [],
+  );
 
   // Capture current camera frame as Base64 for multimodal AI scene analysis
   const captureFrameBase64 = useCallback((): string | null => {
@@ -195,6 +231,7 @@ export function BlindsEyeLens({
             const res = await fetch(`${url}/api/latest`, {
               cache: "no-store",
               mode: "cors",
+              headers: { ...serverAuthHeaders() },
               signal: controller.signal,
             });
             if (res.ok) {
@@ -205,7 +242,7 @@ export function BlindsEyeLens({
                 setIsServerLive(true);
 
                 if (data.closest_obstacle?.object && data.closest_obstacle.object !== "Clear") {
-                  reportVisionTelemetry(data.closest_obstacle.object);
+                  reportVisionTelemetry(data.closest_obstacle.object, "center");
                 }
               }
               return;
@@ -239,27 +276,24 @@ export function BlindsEyeLens({
     };
   }, [engineMode, serverUrl, serverCheckKey, reportVisionTelemetry]);
 
-  // Load COCO-SSD only after a camera has been opened; this keeps page load light.
+  // Start downloading the small detector as soon as the dashboard is idle, so
+  // it is usually ready before anyone presses Open Camera.
+  useEffect(() => {
+    if (engineMode === "browser") preloadDetector();
+  }, [engineMode]);
+
   useEffect(() => {
     if (engineMode !== "browser" || !isBrowserCameraActive || browserModel) return;
 
     let active = true;
     setIsLoadingBrowserModel(true);
     setBrowserModelError("");
-    setBrowserDetectedItem("Loading browser AI…");
+    setBrowserDetectedItem(PHASE_TEXT.runtime);
+    const stopFollowing = onDetectorPhase((phase) => {
+      if (active && phase !== "ready") setBrowserDetectedItem(PHASE_TEXT[phase]);
+    });
 
-    if (!browserModelPromiseRef.current) {
-      browserModelPromiseRef.current = (async () => {
-        const tf = await import("@tensorflow/tfjs");
-        await tf.ready();
-        const cocoSsd = await import("@tensorflow-models/coco-ssd");
-        const loadedModel = await cocoSsd.load({ base: "lite_mobilenet_v2" });
-        return loadedModel as unknown as BrowserObjectDetectionModel;
-      })().catch((error) => {
-        browserModelPromiseRef.current = null;
-        throw error;
-      });
-    }
+    browserModelPromiseRef.current ??= loadFastDetector();
 
     browserModelPromiseRef.current
       .then((model) => {
@@ -280,6 +314,7 @@ export function BlindsEyeLens({
 
     return () => {
       active = false;
+      stopFollowing();
     };
   }, [engineMode, isBrowserCameraActive, browserModel, modelRetryKey]);
 
@@ -292,6 +327,31 @@ export function BlindsEyeLens({
     },
     [],
   );
+
+  const [identifying, setIdentifying] = useState(false);
+  const [identified, setIdentified] = useState("");
+
+  // The browser model has 80 fixed categories (no pens, keys, cups…). For
+  // anything else, ask Gemini to name what is in the middle of the frame.
+  const identifyObject = useCallback(async () => {
+    const frame = captureFrameBase64();
+    if (!frame) {
+      setIdentified("No camera frame yet.");
+      return;
+    }
+    setIdentifying(true);
+    setIdentified("");
+    try {
+      const { name } = await identifyMainObject(frame);
+      setIdentified(name);
+      speak(`This looks like ${name}`);
+    } catch (error) {
+      console.warn("Identify failed:", error);
+      setIdentified("Couldn't identify it. Add a Gemini key in Settings, then try again.");
+    } finally {
+      setIdentifying(false);
+    }
+  }, [captureFrameBase64]);
 
   // Browser TTS Speak function - uses chosen NetraSense AI Voice
   const speakBrowser = useCallback(
@@ -418,11 +478,16 @@ export function BlindsEyeLens({
     let cancelled = false;
     let timerId: number | undefined;
     const sessionId = cameraSession;
-    const detectionIntervalMs = 220;
-    const displayThreshold = 0.42;
-    const alertThreshold = 0.5;
+    const targetCycleMs = 220;
+    const minPauseMs = 60; // keeps the video and buttons responsive
+    const fastInferenceMs = 90;
+    // Loading the larger model compiles a second set of GPU programs while the
+    // camera runs. Only do that where the first set compiled quickly.
+    const quickCompileMs = 4000;
+    recentFramesRef.current = [];
 
     const detectFrame = async () => {
+      const startedAt = performance.now();
       if (
         browserModel &&
         videoRef.current &&
@@ -440,9 +505,11 @@ export function BlindsEyeLens({
             if (canvas.width !== sourceWidth) canvas.width = sourceWidth;
             if (canvas.height !== sourceHeight) canvas.height = sourceHeight;
 
-            const scale = Math.min(1, 640 / sourceWidth, 480 / sourceHeight);
-            const inferenceWidth = Math.max(1, Math.round(sourceWidth * scale));
-            const inferenceHeight = Math.max(1, Math.round(sourceHeight * scale));
+            // Always the same 300×300 frame: the size the model was warmed up
+            // on, so its GPU programs are never recompiled for a new size. The
+            // model squashes every input to 300×300 internally anyway.
+            const inferenceWidth = DETECTOR_INPUT_SIZE;
+            const inferenceHeight = DETECTOR_INPUT_SIZE;
             const inferenceCanvas = inferenceCanvasRef.current ?? document.createElement("canvas");
             inferenceCanvasRef.current = inferenceCanvas;
             if (inferenceCanvas.width !== inferenceWidth) inferenceCanvas.width = inferenceWidth;
@@ -451,8 +518,31 @@ export function BlindsEyeLens({
             const inferenceContext = inferenceCanvas.getContext("2d", { alpha: false });
             if (inferenceContext && overlayContext) {
               inferenceContext.drawImage(video, 0, 0, inferenceWidth, inferenceHeight);
+              const inferenceStart = performance.now();
               const raw = await browserModel.detect(inferenceCanvas, 30, 0.35);
               if (cancelled || sessionId !== cameraSessionRef.current) return;
+
+              // On a quick device, swap in the larger model once, in the
+              // background, so the camera starts fast and still gets the
+              // better detector where the hardware can carry it.
+              if (!upgradeDecidedRef.current) {
+                const times = inferenceTimesRef.current;
+                times.push(performance.now() - inferenceStart);
+                if (times.length === 8) {
+                  upgradeDecidedRef.current = true;
+                  const median = [...times].sort((a, b) => a - b)[4]!;
+                  const compileMs = getLoadReport()?.weightsAndCompileMs ?? Infinity;
+                  if (median < fastInferenceMs && compileMs < quickCompileMs) {
+                    void loadAccurateDetector()
+                      .then((accurate) => {
+                        if (sessionId !== cameraSessionRef.current) return;
+                        browserModelPromiseRef.current = Promise.resolve(accurate);
+                        setBrowserModel(accurate);
+                      })
+                      .catch((error) => console.warn("Accurate model upgrade skipped:", error));
+                  }
+                }
+              }
 
               const scaleX = sourceWidth / inferenceWidth;
               const scaleY = sourceHeight / inferenceHeight;
@@ -465,9 +555,8 @@ export function BlindsEyeLens({
                   prediction.bbox[3] * scaleY,
                 ] as [number, number, number, number],
               }));
-              const visible = predictions.filter(
-                (prediction) => prediction.score >= displayThreshold,
-              );
+              const visible = confirmDetections(predictions, recentFramesRef.current);
+              recentFramesRef.current = [...recentFramesRef.current.slice(-1), predictions];
 
               overlayContext.clearRect(0, 0, canvas.width, canvas.height);
               const now = Date.now();
@@ -503,12 +592,11 @@ export function BlindsEyeLens({
                 summaries.push(`${prediction.class} (${titleDirection})`);
                 stateDetections.push({ label: prediction.class, direction });
 
-                if (prediction.score >= alertThreshold) {
-                  const lastAnnounced = announcedObjectsRef.current.get(trackKey);
-                  if (!lastAnnounced || now - lastAnnounced > 4000) {
-                    alerts.push(`${prediction.class} on the ${direction}`);
-                    announcedObjectsRef.current.set(trackKey, now);
-                  }
+                const lastAnnounced = announcedObjectsRef.current.get(trackKey);
+                if (!lastAnnounced || now - lastAnnounced > 4000) {
+                  alerts.push(`${prediction.class} on the ${direction}`);
+                  // Only the first three are spoken; the rest get their turn next frame.
+                  if (alerts.length <= 3) announcedObjectsRef.current.set(trackKey, now);
                 }
               }
 
@@ -542,14 +630,22 @@ export function BlindsEyeLens({
                 browserDetectionSignatureRef.current = stateSignature;
                 setBrowserDetectedItem(summary);
                 setBrowserDetections(uniqueStateDetections);
+                onDetectionsRef.current?.(
+                  uniqueStateDetections.map((item) => ({
+                    label: item.label,
+                    direction: item.direction as "left" | "center" | "right",
+                  })),
+                );
               }
 
-              if (visible.length > 0) {
-                const top = visible.reduce((best, current) =>
-                  current.bbox[2] * current.bbox[3] > best.bbox[2] * best.bbox[3] ? current : best,
-                );
-                reportVisionTelemetry(top.class);
-              }
+              // The ultrasonic sensor faces forward, so only a centred object may name its
+              // reading. Otherwise the dashboard says "Obstacle" (for example, a wall).
+              // The list is already sorted: hazards first, then the largest.
+              const ahead = visible.find((p) => {
+                const centre = p.bbox[0] + p.bbox[2] / 2;
+                return centre >= sourceWidth / 3 && centre < (sourceWidth * 2) / 3;
+              });
+              if (ahead) reportVisionTelemetry(ahead.class, "center");
             }
           } catch (error) {
             console.error("Primary object detection failed:", error);
@@ -569,7 +665,8 @@ export function BlindsEyeLens({
         isBrowserCameraActive &&
         engineMode === "browser"
       ) {
-        timerId = window.setTimeout(() => void detectFrame(), detectionIntervalMs);
+        const pause = Math.max(minPauseMs, targetCycleMs - (performance.now() - startedAt));
+        timerId = window.setTimeout(() => void detectFrame(), pause);
       }
     };
 
@@ -607,9 +704,6 @@ export function BlindsEyeLens({
   const leftDets = detections.filter((d) => d.direction === "left");
   const centerDets = detections.filter((d) => d.direction === "center");
   const rightDets = detections.filter((d) => d.direction === "right");
-  const _leftDets = leftDets;
-  const _centerDets = centerDets;
-  const _rightDets = rightDets;
 
   return (
     <div className="surface-card overflow-hidden p-5 sm:p-6">
@@ -620,10 +714,10 @@ export function BlindsEyeLens({
             <Eye className="size-5" />
           </div>
           <div>
-            <h3 className="flex items-center gap-2 text-lg font-bold text-foreground">
-              NetraSense — YOLO Spatial Vision
+            <h3 className="display-sm flex items-center gap-2 text-lg text-foreground">
+              Camera
               {isServerLive && engineMode === "yolo" && (
-                <span className="flex size-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="echo-dot size-2 rounded-full bg-normal" aria-hidden="true" />
               )}
             </h3>
             <p className="text-xs text-muted-foreground">
@@ -631,13 +725,13 @@ export function BlindsEyeLens({
                 ? `YOLO11 · ${serverStatus?.mode ?? "all"} mode · ${serverStatus?.fps ?? 0} FPS`
                 : engineMode === "browser"
                   ? browserModelError
-                    ? "Browser AI unavailable"
+                    ? "Detection model unavailable"
                     : !isBrowserCameraActive
                       ? "Choose a camera to start"
                       : browserModel
-                        ? "Object detection active"
-                        : "Loading browser AI..."
-                  : "Server not connected"}
+                        ? "Detecting objects"
+                        : "Loading the detection model…"
+                  : "Python server not connected"}
             </p>
           </div>
         </div>
@@ -694,7 +788,7 @@ export function BlindsEyeLens({
                 ref={imgStreamRef}
                 crossOrigin="anonymous"
                 key={`yolo-stream-${serverCheckKey}`}
-                src={`${serverUrl}/video_feed`}
+                src={withServerToken(`${serverUrl}/video_feed`)}
                 alt="YOLO Object Detection & Distance Stream"
                 className="size-full object-cover"
                 onError={() => setIsServerLive(false)}
@@ -837,18 +931,18 @@ export function BlindsEyeLens({
           {/* LEFT ZONE */}
           <div className="rounded-lg border border-border/80 bg-surface/50 p-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                 <Compass className="size-3.5 text-primary" /> Left Zone
               </span>
               <span className="text-xs font-semibold text-foreground">
-                {_leftDets.length} object{_leftDets.length === 1 ? "" : "s"}
+                {leftDets.length} object{leftDets.length === 1 ? "" : "s"}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {_leftDets.length === 0 ? (
+              {leftDets.length === 0 ? (
                 <span className="text-xs text-muted-foreground italic">Clear</span>
               ) : (
-                _leftDets.map((d, i) => (
+                leftDets.map((d, i) => (
                   <span
                     key={i}
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold ${threatColor(
@@ -865,18 +959,18 @@ export function BlindsEyeLens({
           {/* CENTER ZONE */}
           <div className="rounded-lg border border-border/80 bg-surface/50 p-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                 <AlertTriangle className="size-3.5 text-primary" /> Center (Path)
               </span>
               <span className="text-xs font-semibold text-foreground">
-                {_centerDets.length} object{_centerDets.length === 1 ? "" : "s"}
+                {centerDets.length} object{centerDets.length === 1 ? "" : "s"}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {_centerDets.length === 0 ? (
+              {centerDets.length === 0 ? (
                 <span className="text-xs text-muted-foreground italic">Path Clear</span>
               ) : (
-                _centerDets.map((d, i) => (
+                centerDets.map((d, i) => (
                   <span
                     key={i}
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold ${threatColor(
@@ -893,18 +987,18 @@ export function BlindsEyeLens({
           {/* RIGHT ZONE */}
           <div className="rounded-lg border border-border/80 bg-surface/50 p-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                 <Compass className="size-3.5 text-primary" /> Right Zone
               </span>
               <span className="text-xs font-semibold text-foreground">
-                {_rightDets.length} object{_rightDets.length === 1 ? "" : "s"}
+                {rightDets.length} object{rightDets.length === 1 ? "" : "s"}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {_rightDets.length === 0 ? (
+              {rightDets.length === 0 ? (
                 <span className="text-xs text-muted-foreground italic">Clear</span>
               ) : (
-                _rightDets.map((d, i) => (
+                rightDets.map((d, i) => (
                   <span
                     key={i}
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold ${threatColor(
@@ -922,11 +1016,30 @@ export function BlindsEyeLens({
 
       {/* In-Browser Mode Status Banner */}
       {engineMode === "browser" && isBrowserCameraActive && (
-        <div className="mt-4 flex items-center justify-between rounded-lg border border-border bg-surface px-4 py-2.5">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Detected Object
-          </span>
-          <span className="text-sm font-bold text-primary">{browserDetectedItem}</span>
+        <div className="mt-4 rounded-lg border border-border bg-surface px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-muted-foreground">Detected Object</span>
+            <div className="flex items-center gap-3">
+              <span className="text-sm font-bold text-primary" aria-live="polite">
+                {browserDetectedItem}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void identifyObject()}
+                disabled={identifying}
+                aria-label="Identify the object in the middle of the camera view"
+              >
+                {identifying ? "Identifying…" : "Identify"}
+              </Button>
+            </div>
+          </div>
+          {identified && (
+            <p className="mt-2 text-sm text-foreground" aria-live="polite">
+              {identified}
+            </p>
+          )}
         </div>
       )}
 

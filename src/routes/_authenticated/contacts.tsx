@@ -29,10 +29,10 @@ export const Route = createFileRoute("/_authenticated/contacts")({
       { title: "Emergency Contacts Hub — NetraSense" },
       {
         name: "description",
-        content: "Add, edit and test the caregivers who are alerted when a collision is detected.",
+        content: "Add, edit and call your caregivers.",
       },
       { property: "og:title", content: "Emergency Contacts Hub — NetraSense" },
-      { property: "og:description", content: "Manage caregivers notified during emergencies." },
+      { property: "og:description", content: "Manage caregivers to call during emergencies." },
     ],
   }),
   component: ContactsPage,
@@ -110,9 +110,18 @@ function ContactsPage() {
     }
     setBusy(true);
     const payload = { ...form, user_id: userId };
-    const { error } = editing
-      ? await supabase.from("emergency_contacts").update(payload).eq("id", editing.id)
-      : await supabase.from("emergency_contacts").insert(payload);
+    const { data: saved, error } = editing
+      ? await supabase.from("emergency_contacts").update(payload).eq("id", editing.id).select("id")
+      : await supabase.from("emergency_contacts").insert(payload).select("id");
+    // Only one contact can be primary.
+    if (!error && form.is_primary && saved?.[0]) {
+      const { error: primaryError } = await supabase
+        .from("emergency_contacts")
+        .update({ is_primary: false })
+        .eq("user_id", userId)
+        .neq("id", saved[0].id);
+      if (primaryError) toast.error("Saved, but another contact is still marked primary.");
+    }
     setBusy(false);
     if (error) {
       toast.error("Could not save the contact.");
@@ -140,10 +149,7 @@ function ContactsPage() {
   const contacts = contactsQuery.data ?? [];
 
   return (
-    <AppShell
-      title="Emergency Contacts Hub"
-      description="Caregivers alerted when a collision is detected"
-    >
+    <AppShell title="Emergency Contacts Hub" description="Caregivers you can call in an emergency">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           {contacts.length} contact{contacts.length === 1 ? "" : "s"} saved
@@ -190,7 +196,7 @@ function ContactsPage() {
               <p className="mt-3 text-base font-semibold">{c.phone_number}</p>
               <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
                 <BellRing aria-hidden="true" className="size-4" />
-                {c.notify_on_collision ? "Notified on collision" : "Collision alerts off"}
+                {c.notify_on_collision ? "Flagged for collisions" : "Not flagged"}
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button asChild size="sm">
@@ -305,7 +311,9 @@ function ContactsPage() {
               />
             </div>
             <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
-              <Label htmlFor="c-notify">Notify on collision (SMS / WhatsApp)</Label>
+              <Label htmlFor="c-notify">
+                Flag for collision alerts (messages are not sent yet)
+              </Label>
               <Switch
                 id="c-notify"
                 checked={form.notify_on_collision}

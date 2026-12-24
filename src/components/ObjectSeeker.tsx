@@ -75,7 +75,7 @@ export function ObjectSeeker({ currentDetections = [], isCameraActive = true }: 
 
         {/* Quick Essential Pills */}
         <div className="pt-1">
-          <p className="text-[11px] font-black uppercase tracking-wider text-muted-foreground/90 mb-2.5">
+          <p className="text-[11px] font-semibold text-muted-foreground/90 mb-2.5">
             Common Essentials:
           </p>
           <div className="flex flex-wrap gap-2.5">

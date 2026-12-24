@@ -12,7 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 import { CAMERA_STREAM_URL_KEY } from "@/components/CameraFeed";
 import { speak } from "@/lib/netrasense";
-import { SENSOR_SERVER_URL_KEY } from "@/lib/sensor";
+import { SENSOR_SERVER_URL_KEY, SENSOR_SERVER_TOKEN_KEY, serverAuthHeaders } from "@/lib/sensor";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   ssr: false,
@@ -39,6 +39,7 @@ function SettingsPage() {
   const [cameraUrl, setCameraUrl] = useState("");
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [sensorServerUrl, setSensorServerUrl] = useState("");
+  const [sensorServerToken, setSensorServerToken] = useState("");
 
   useEffect(() => {
     setVoiceOn(window.localStorage.getItem("netrasense:voice") === "on");
@@ -50,6 +51,7 @@ function SettingsPage() {
     setSensorServerUrl(
       window.localStorage.getItem(SENSOR_SERVER_URL_KEY) ?? "http://localhost:5000",
     );
+    setSensorServerToken(window.localStorage.getItem(SENSOR_SERVER_TOKEN_KEY) ?? "");
   }, []);
 
   function persist(key: string, value: string) {
@@ -109,7 +111,7 @@ function SettingsPage() {
                       "http://localhost:5000";
                     await fetch(`${serverUrl.replace(/\/$/, "")}/api/config`, {
                       method: "POST",
-                      headers: { "Content-Type": "application/json" },
+                      headers: { "Content-Type": "application/json", ...serverAuthHeaders() },
                       body: JSON.stringify({ announce_normal: v }),
                     });
                   } catch {
@@ -320,6 +322,40 @@ function SettingsPage() {
                   window.localStorage.setItem(SENSOR_SERVER_URL_KEY, next);
                   setSensorServerUrl(next);
                   speak(next ? "Sensor server URL saved." : "Sensor server URL cleared.");
+                }}
+              >
+                Save
+              </Button>
+            </div>
+          </div>
+
+          <div className="border-t border-border pt-6">
+            <Label htmlFor="s-sensor-token" className="text-base font-semibold">
+              Vision server access token
+            </Label>
+            <p className="mb-3 text-sm text-muted-foreground">
+              Only needed when the Python server runs on another device on your network. It prints a
+              token on startup; paste it here. Leave this empty when the server runs on this
+              machine.
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="s-sensor-token"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Printed by the server on startup"
+                value={sensorServerToken}
+                onChange={(e) => setSensorServerToken(e.target.value)}
+              />
+              <Button
+                variant="outline"
+                className="shrink-0"
+                onClick={() => {
+                  const next = sensorServerToken.trim();
+                  window.localStorage.setItem(SENSOR_SERVER_TOKEN_KEY, next);
+                  setSensorServerToken(next);
+                  speak(next ? "Access token saved." : "Access token cleared.");
                 }}
               >
                 Save

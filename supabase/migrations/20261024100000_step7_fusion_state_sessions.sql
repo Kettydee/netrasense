@@ -32,7 +32,7 @@ ALTER TABLE public.fusion_state_sessions ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "own fusion-state" ON public.fusion_state_sessions
     FOR ALL TO authenticated
-    USING (auth.uid() = user_id)
-    WITH CHECK (auth.uid() = user_id);
+    USING (auth.uid()::text = user_id)
+    WITH CHECK (auth.uid()::text = user_id);
 
 CREATE INDEX idx_fusion_state_user ON public.fusion_state_sessions(user_id, timestamp DESC);

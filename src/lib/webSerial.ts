@@ -322,7 +322,7 @@ export class WebSerialReader {
       // distance. This preserves connection-state behaviour and prevents a
       // malformed or out-of-envelope line from making the previous reading
       // appear current again.
-      const bounded = Math.max(2, Math.min(400, rawDistance));
+      const bounded = Math.max(2, rawDistance); // already known to be below 400
       const finalDistance = Number(bounded.toFixed(1));
 
       // Aligned Threat Level Classification matching NetraSense zones:

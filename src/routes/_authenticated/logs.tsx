@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/select";
 import { useAuth } from "@/lib/auth";
 import { fetchTelemetry, fetchTelemetryPage } from "@/lib/queries";
-import { THREAT_LEVELS, threatStyles, toCsv } from "@/lib/netrasense";
+import { THREAT_LEVELS, threatStyles, toCsv, localDate } from "@/lib/netrasense";
 
 export const Route = createFileRoute("/_authenticated/logs")({
   ssr: false,
@@ -51,9 +51,9 @@ function LogsPage() {
 
   // Paginated data for the table
   const pageQuery = useQuery({
-    queryKey: ["telemetry-page", userId, page, pageSize],
+    queryKey: ["telemetry-page", userId, page, pageSize, level, search.trim()],
     enabled: !!userId,
-    queryFn: () => fetchTelemetryPage(page, pageSize),
+    queryFn: () => fetchTelemetryPage(page, pageSize, { level, search: search.trim() }),
   });
 
   // Full dataset for summary stats and CSV export
@@ -89,7 +89,7 @@ function LogsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `netrasense-telemetry-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `netrasense-telemetry-${localDate()}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   }

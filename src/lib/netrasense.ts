@@ -63,6 +63,12 @@ export function classifyDistance(distanceCm: number): ThreatLevel {
   return "Normal";
 }
 
+/** YYYY-MM-DD in the user's own time zone (toISOString would use UTC). */
+export function localDate(date: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function relativeTime(iso: string): string {
   const diff = Math.max(0, Date.now() - new Date(iso).getTime());
   const s = Math.round(diff / 1000);
@@ -234,4 +240,31 @@ export function toCsv(rows: Telemetry[]): string {
       .join(","),
   );
   return [header.join(","), ...body].join("\n");
+}
+
+/**
+ * Status strings arrive SHOUTING from several sources. Lower-case them for
+ * reading while keeping the acronyms people actually recognise.
+ */
+const KEEP_UPPERCASE = new Set([
+  "USB",
+  "AI",
+  "FPS",
+  "YOLO",
+  "HC-SR04",
+  "CM",
+  "ID",
+  "SOS",
+  "GPU",
+  "CPU",
+]);
+
+export function prettyStatus(value: string): string {
+  const words = value.split(" ").map((word) => {
+    const bare = word.replace(/[()·]/g, "");
+    if (KEEP_UPPERCASE.has(bare)) return word;
+    return word.toLowerCase();
+  });
+  const joined = words.join(" ");
+  return joined.charAt(0).toUpperCase() + joined.slice(1);
 }

@@ -42,7 +42,9 @@ export function SosDialog({
   useEffect(() => {
     if (!open || !user || logged) return;
     setLogged(true);
-    speak("Emergency broadcast activated. Contacting your emergency contacts.");
+    speak(
+      "Emergency panel opened. No message has been sent. Please call your emergency contacts now.",
+    );
     void supabase
       .from("telemetry_stream")
       .insert({
@@ -50,7 +52,7 @@ export function SosDialog({
         detected_object: "Manual SOS Broadcast",
         distance_cm: 0,
         threat_level: "Collision",
-        action_taken: "SOS broadcast to emergency contacts",
+        action_taken: "SOS panel opened; no message sent automatically",
       })
       .then(({ error }) => {
         if (error) {
@@ -58,7 +60,7 @@ export function SosDialog({
           return;
         }
         void queryClient.invalidateQueries({ queryKey: ["telemetry"] });
-        toast.error("SOS broadcast logged as a critical alert.");
+        toast.error("SOS logged. Contacts are not messaged automatically, so call them now.");
       });
   }, [open, user, logged, queryClient]);
 
@@ -72,17 +74,15 @@ export function SosDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-collision">
             <Siren aria-hidden="true" className="size-6 pulse-threat" />
-            Emergency SOS Broadcast
+            Emergency SOS
           </DialogTitle>
-          <DialogDescription>
-            A critical alert has been logged. Call your emergency contacts now.
-          </DialogDescription>
+          <DialogDescription>Call your emergency contacts now.</DialogDescription>
         </DialogHeader>
         <div
           aria-live="assertive"
           className="rounded-lg bg-collision/15 p-4 text-sm font-semibold text-collision"
         >
-          SOS active — caregivers flagged for collision notification are being alerted.
+          Nobody has been messaged automatically. Use the Call buttons below.
         </div>
         <ul className="space-y-2">
           {contacts.length === 0 && (
