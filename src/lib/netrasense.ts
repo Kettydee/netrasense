@@ -63,6 +63,12 @@ export function classifyDistance(distanceCm: number): ThreatLevel {
   return "Normal";
 }
 
+/** YYYY-MM-DD in the user's own time zone (toISOString would use UTC). */
+export function localDate(date: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function relativeTime(iso: string): string {
   const diff = Math.max(0, Date.now() - new Date(iso).getTime());
   const s = Math.round(diff / 1000);

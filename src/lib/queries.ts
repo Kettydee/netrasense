@@ -40,25 +40,31 @@ export type TelemetryPage = {
  * Fetch a single page of telemetry records.
  * Also returns the total count for pagination controls.
  */
-export async function fetchTelemetryPage(page: number, pageSize: number): Promise<TelemetryPage> {
+export async function fetchTelemetryPage(
+  page: number,
+  pageSize: number,
+  filters: { level: string; search: string },
+): Promise<TelemetryPage> {
   const from = page * pageSize;
   const to = from + pageSize - 1;
 
-  const [pageResult, countResult] = await Promise.all([
-    supabase
-      .from("telemetry_stream")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .range(from, to),
-    supabase.from("telemetry_stream").select("id", { count: "exact", head: true }),
-  ]);
-
-  if (pageResult.error) throw pageResult.error;
-  if (countResult.error) throw countResult.error;
+  // Filter in the database so that search covers every page, not just this one.
+  let query = supabase.from("telemetry_stream").select("*", { count: "exact" });
+  if (filters.level !== "all") {
+    query = query.eq("threat_level", filters.level as Telemetry["threat_level"]);
+  }
+  if (filters.search) {
+    const literal = filters.search.replace(/[\\%_]/g, "\\$&");
+    query = query.ilike("detected_object", `%${literal}%`);
+  }
+  const { data, error, count } = await query
+    .order("created_at", { ascending: false })
+    .range(from, to);
+  if (error) throw error;
 
   return {
-    rows: pageResult.data ?? [],
-    totalCount: countResult.count ?? 0,
+    rows: data ?? [],
+    totalCount: count ?? 0,
   };
 }
 
