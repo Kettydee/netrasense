@@ -20,6 +20,7 @@ import { VoiceSelector } from "@/components/VoiceSelector";
 import { CameraDeviceSelector } from "@/components/CameraDeviceSelector";
 import { speak } from "@/lib/netrasense";
 import { serverAuthHeaders, withServerToken } from "@/lib/sensor";
+import { loadAccurateDetector, loadFastDetector, preloadDetector } from "@/lib/detectorLoader";
 import { SmartAssistiveSuite } from "@/components/SmartAssistiveSuite";
 
 interface YoloDetection {
@@ -98,7 +99,7 @@ export function BlindsEyeLens({
   const browserInferenceBusyRef = useRef(false);
   const recentFramesRef = useRef<RawDetection[][]>([]);
   const inferenceTimesRef = useRef<number[]>([]);
-  const usingLiteModelRef = useRef(false);
+  const upgradeDecidedRef = useRef(false);
   const browserDetectionSignatureRef = useRef("");
   const lastTelemetryRef = useRef<{ object: string; at: number } | null>(null);
   const onVisionTelemetryRef = useRef(onVisionTelemetry);
@@ -259,27 +260,21 @@ export function BlindsEyeLens({
     };
   }, [engineMode, serverUrl, serverCheckKey, reportVisionTelemetry]);
 
-  // Load COCO-SSD only after a camera has been opened; this keeps page load light.
+  // Start downloading the small detector as soon as the dashboard is idle, so
+  // it is usually ready before anyone presses Open Camera.
+  useEffect(() => {
+    if (engineMode === "browser") preloadDetector();
+  }, [engineMode]);
+
   useEffect(() => {
     if (engineMode !== "browser" || !isBrowserCameraActive || browserModel) return;
 
     let active = true;
     setIsLoadingBrowserModel(true);
     setBrowserModelError("");
-    setBrowserDetectedItem("Loading browser AI…");
+    setBrowserDetectedItem("Loading the detection model…");
 
-    if (!browserModelPromiseRef.current) {
-      browserModelPromiseRef.current = (async () => {
-        const tf = await import("@tensorflow/tfjs");
-        await tf.ready();
-        const cocoSsd = await import("@tensorflow-models/coco-ssd");
-        const loadedModel = await cocoSsd.load({ base: "mobilenet_v2" });
-        return loadedModel as unknown as BrowserObjectDetectionModel;
-      })().catch((error) => {
-        browserModelPromiseRef.current = null;
-        throw error;
-      });
-    }
+    browserModelPromiseRef.current ??= loadFastDetector();
 
     browserModelPromiseRef.current
       .then((model) => {
@@ -440,7 +435,7 @@ export function BlindsEyeLens({
     const sessionId = cameraSession;
     const targetCycleMs = 220;
     const minPauseMs = 60; // keeps the video and buttons responsive
-    const slowInferenceMs = 350;
+    const fastInferenceMs = 90;
     recentFramesRef.current = [];
 
     const detectFrame = async () => {
@@ -477,23 +472,23 @@ export function BlindsEyeLens({
               const raw = await browserModel.detect(inferenceCanvas, 30, 0.35);
               if (cancelled || sessionId !== cameraSessionRef.current) return;
 
-              // On a slow device, fall back once to the lighter model.
-              if (!usingLiteModelRef.current) {
+              // On a quick device, swap in the larger model once, in the
+              // background, so the camera starts fast and still gets the
+              // better detector where the hardware can carry it.
+              if (!upgradeDecidedRef.current) {
                 const times = inferenceTimesRef.current;
                 times.push(performance.now() - inferenceStart);
-                // The first run includes warm-up, so judge the five after it.
-                if (times.length === 6) {
-                  const median = times.slice(1).sort((a, b) => a - b)[2]!;
-                  if (median > slowInferenceMs) {
-                    usingLiteModelRef.current = true;
-                    void import("@tensorflow-models/coco-ssd")
-                      .then((cocoSsd) => cocoSsd.load({ base: "lite_mobilenet_v2" }))
-                      .then((lite) => {
-                        const model = lite as unknown as BrowserObjectDetectionModel;
-                        browserModelPromiseRef.current = Promise.resolve(model);
-                        setBrowserModel(model);
+                if (times.length === 8) {
+                  upgradeDecidedRef.current = true;
+                  const median = [...times].sort((a, b) => a - b)[4]!;
+                  if (median < fastInferenceMs) {
+                    void loadAccurateDetector()
+                      .then((accurate) => {
+                        if (sessionId !== cameraSessionRef.current) return;
+                        browserModelPromiseRef.current = Promise.resolve(accurate);
+                        setBrowserModel(accurate);
                       })
-                      .catch((error) => console.warn("Lite model fallback failed:", error));
+                      .catch((error) => console.warn("Accurate model upgrade skipped:", error));
                   }
                 }
               }
