@@ -2,6 +2,29 @@ import { CAMERA_STREAM_URL_KEY } from "@/components/CameraFeed";
 import type { ThreatLevel } from "@/lib/netrasense";
 
 export const SENSOR_SERVER_URL_KEY = "netrasense:sensorServerUrl";
+export const SENSOR_SERVER_TOKEN_KEY = "netrasense:sensorServerToken";
+
+/**
+ * The Python server requires a token once it listens on the network rather
+ * than on this machine alone. Requests from the same machine never need one,
+ * so this is empty for a normal local setup.
+ */
+export function getServerToken(): string {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(SENSOR_SERVER_TOKEN_KEY)?.trim() ?? "";
+}
+
+export function serverAuthHeaders(): Record<string, string> {
+  const token = getServerToken();
+  return token ? { "X-NetraSense-Token": token } : {};
+}
+
+/** For URLs the browser loads itself, such as an img src, which cannot carry headers. */
+export function withServerToken(url: string): string {
+  const token = getServerToken();
+  if (!token) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+}
 
 // ── Heartbeat timeout must match the Python backend constant ──────────
 export const SENSOR_HEARTBEAT_TIMEOUT_S = 3;
@@ -34,7 +57,10 @@ export type ArduinoStatus = {
 };
 
 export type ObstacleWarningState =
-  "OBSTACLE_WARNING" | "CLEAR" | "SENSOR_ERROR" | "SENSOR_UNAVAILABLE";
+  | "OBSTACLE_WARNING"
+  | "CLEAR"
+  | "SENSOR_ERROR"
+  | "SENSOR_UNAVAILABLE";
 
 export type ObstacleWarningInfo = {
   state: ObstacleWarningState;
@@ -157,7 +183,7 @@ export function resolveSensorServerUrl(): string {
 export async function fetchSensorTelemetry(): Promise<SensorApiResponse> {
   const response = await fetch(`${resolveSensorServerUrl()}/api/latest`, {
     cache: "no-store",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...serverAuthHeaders() },
   });
   if (!response.ok) throw new Error("Sensor service is unavailable");
   return (await response.json()) as SensorApiResponse;
@@ -181,7 +207,7 @@ export async function fetchUnifiedStatus(): Promise<UnifiedStatusResponse> {
   const url = `${resolveSensorServerUrl()}/api/status`;
   const response = await fetch(url, {
     cache: "no-store",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...serverAuthHeaders() },
   });
   if (!response.ok) throw new Error("Sensor service is unavailable");
   return (await response.json()) as UnifiedStatusResponse;
@@ -196,7 +222,7 @@ export async function fetchHardwareStatus(): Promise<HardwareStatus> {
   try {
     const res = await fetch(`${resolveSensorServerUrl()}/api/hardware-status`, {
       cache: "no-store",
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...serverAuthHeaders() },
     });
     if (res.ok) return (await res.json()) as HardwareStatus;
   } catch {
@@ -205,7 +231,7 @@ export async function fetchHardwareStatus(): Promise<HardwareStatus> {
 
   const res = await fetch(`${resolveSensorServerUrl()}/api/latest`, {
     cache: "no-store",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...serverAuthHeaders() },
   });
   if (!res.ok) throw new Error("Sensor service is unavailable");
   const data = (await res.json()) as SensorApiResponse;
