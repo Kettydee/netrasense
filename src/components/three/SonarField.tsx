@@ -241,9 +241,14 @@ export function SonarField({ className }: { className?: string | undefined }) {
 
       eased.x += (pointer.x - eased.x) * 0.045;
       eased.y += (pointer.y - eased.y) * 0.045;
+
+      // Scrolling past the hero carries the camera forward into the field.
+      const scrolled = Math.min(Math.max(window.scrollY / Math.max(host.clientHeight, 1), 0), 1);
+      const dive = scrolled * scrolled * (3 - 2 * scrolled);
       camera.position.x = eased.x * 2.4;
-      camera.position.y = 4.6 - eased.y * 1.1;
-      camera.lookAt(0, 0.4, -5);
+      camera.position.y = 4.6 - eased.y * 1.1 - dive * 2.6;
+      camera.position.z = 14 - dive * 11;
+      camera.lookAt(0, 0.4 - dive * 0.3, -5 - dive * 9);
 
       renderer.render(scene, camera);
     };

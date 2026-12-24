@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Mail, Heart, Github, Sun, Moon } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/BrandMark";
 import { SonarScene } from "@/components/three/Scene";
+import { ScrollStory } from "@/components/ScrollStory";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/")({
@@ -25,52 +26,6 @@ export const Route = createFileRoute("/")({
   }),
   component: Index,
 });
-
-/**
- * The four threat zones, far to near — the same boundaries the sensor pipeline
- * uses in `classifyDistance`. The page is structured around them because
- * distance is the thing this product measures.
- */
-const RANGE_CM = 400;
-
-const ZONES = [
-  {
-    measure: "300+ cm",
-    label: "Clear",
-    tone: "text-normal",
-    track: "bg-normal",
-    from: 300,
-    to: 400,
-    body: "Nothing within range. The dashboard stays quiet and the voice stays silent — the system only speaks when it has something worth saying.",
-  },
-  {
-    measure: "100–300 cm",
-    label: "Warning",
-    tone: "text-warning",
-    track: "bg-warning",
-    from: 100,
-    to: 300,
-    body: "An obstacle enters range. The proximity meter moves, the reading is written to your incident history, and a caregiver watching the dashboard sees it immediately.",
-  },
-  {
-    measure: "50–100 cm",
-    label: "Alarming",
-    tone: "text-alarming",
-    track: "bg-alarming",
-    from: 50,
-    to: 100,
-    body: "Close enough to matter. The browser speaks the object and its distance out loud, and the threat badge shifts colour and pulse.",
-  },
-  {
-    measure: "0–50 cm",
-    label: "Collision",
-    tone: "text-collision",
-    track: "bg-collision",
-    from: 0,
-    to: 50,
-    body: "Immediate. The warning is spoken at once and your emergency contacts sit one tap from a phone call, with blood group and medical notes on a printable card.",
-  },
-];
 
 const CAPABILITIES = [
   {
@@ -103,12 +58,33 @@ function Index() {
     window.localStorage.setItem("netrasense:theme", next);
   };
 
+  const heroRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const hero = heroRef.current;
+      if (!hero) return;
+      const progress = Math.min(Math.max(window.scrollY / Math.max(hero.offsetHeight, 1), 0), 1);
+      hero.style.setProperty("--hero-p", progress.toFixed(3));
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+
   const destination = session ? "/dashboard" : "/auth";
 
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* ── Hero: content sits over the live sonar field ───────────── */}
-      <div className="relative isolate grain overflow-hidden">
+      <div ref={heroRef} className="relative isolate grain overflow-hidden">
         <SonarScene className="scene-layer" />
         <div className="scene-veil" />
 
@@ -161,7 +137,7 @@ function Index() {
             </div>
           </header>
 
-          <section className="mx-auto flex min-h-[clamp(28rem,68vh,40rem)] max-w-6xl flex-col justify-center px-4 pb-20 pt-10 lg:px-8 lg:pb-28">
+          <section className="hero-lift mx-auto flex min-h-[clamp(28rem,68vh,40rem)] max-w-6xl flex-col justify-center px-4 pb-20 pt-10 lg:px-8 lg:pb-28">
             <h1 className="display max-w-4xl text-[clamp(2.75rem,8.5vw,6.5rem)]">
               <span className="block text-foreground/45">Sound goes out.</span>
               <span className="block text-foreground">Something comes back.</span>
@@ -190,60 +166,7 @@ function Index() {
       </div>
 
       <main id="main-content">
-        {/* ── The distance scale ───────────────────────────────────── */}
-        <section
-          aria-labelledby="zones-heading"
-          className="mx-auto max-w-6xl px-4 py-20 lg:px-8 lg:py-28"
-        >
-          <div className="max-w-2xl">
-            <h2 id="zones-heading" className="display text-[clamp(1.9rem,4.5vw,3.25rem)]">
-              What happens, and how far away
-            </h2>
-            <p className="mt-5 text-base leading-relaxed text-muted-foreground">
-              The sensor returns a distance many times a second. Each reading falls into one of four
-              zones, and the zone decides whether NetraSense stays quiet, writes a record, or
-              speaks.
-            </p>
-          </div>
-
-          <hr className="rule-brass mt-12" />
-
-          <div className="mt-2">
-            {ZONES.map((zone) => (
-              <article key={zone.label} className="zone-row">
-                <p className="zone-measure text-xl lg:text-2xl">{zone.measure}</p>
-
-                <div className="grid gap-x-10 gap-y-5 lg:grid-cols-[minmax(0,1fr)_14rem]">
-                  <div className="max-w-xl">
-                    <h3 className={`display-sm text-xl lg:text-2xl ${zone.tone}`}>{zone.label}</h3>
-                    <p className="mt-2.5 text-base leading-relaxed text-muted-foreground">
-                      {zone.body}
-                    </p>
-                  </div>
-
-                  {/* Where this zone sits on the sensor's full 0–400 cm range */}
-                  <div aria-hidden="true" className="self-start lg:pt-2">
-                    <div className="relative h-1.5 w-full rounded-full bg-border/70">
-                      <div
-                        className={`absolute inset-y-0 rounded-full ${zone.track}`}
-                        style={{
-                          left: `${(zone.from / RANGE_CM) * 100}%`,
-                          width: `${((zone.to - zone.from) / RANGE_CM) * 100}%`,
-                        }}
-                      />
-                    </div>
-                    {zone.label === "Clear" && (
-                      <div className="readout mt-2 flex justify-between text-[0.7rem] text-muted-foreground">
-                        <span>0</span>
-                        <span>400 cm</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
+        <ScrollStory />
 
         {/* ── Capabilities ─────────────────────────────────────────── */}
         <section
@@ -256,7 +179,7 @@ function Index() {
 
           <div className="mt-12 grid gap-5 md:grid-cols-3">
             {CAPABILITIES.map((capability) => (
-              <article key={capability.title} className="surface-card card-brass p-7">
+              <article key={capability.title} className="rise-in surface-card card-brass p-7">
                 <h3 className="display-sm text-lg">{capability.title}</h3>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                   {capability.body}
@@ -276,7 +199,7 @@ function Index() {
           </h2>
 
           <div className="mt-10 grid gap-5 md:grid-cols-2">
-            <article id="contact" className="surface-card flex scroll-mt-24 flex-col p-7">
+            <article id="contact" className="rise-in surface-card flex scroll-mt-24 flex-col p-7">
               <div className="flex-1">
                 <div className="mb-5 flex size-10 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
                   <Mail className="size-5" aria-hidden="true" />
@@ -292,7 +215,7 @@ function Index() {
               </Button>
             </article>
 
-            <article id="support" className="surface-card flex scroll-mt-24 flex-col p-7">
+            <article id="support" className="rise-in surface-card flex scroll-mt-24 flex-col p-7">
               <div className="flex-1">
                 <div className="mb-5 flex size-10 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 text-emerald-400">
                   <Heart className="size-5" aria-hidden="true" />
