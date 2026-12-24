@@ -27,6 +27,8 @@ from flask_cors import CORS
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
+from access_control import configure_access, install_access_control
+
 from engine import HardwareProbe, ModelLoader
 from tts_module import TTSEngine
 from vision import VisionPipeline, Detection
@@ -60,6 +62,13 @@ allowed_origins = (
     else _default_origins
 )
 CORS(app, resources={r"/*": {"origins": allowed_origins, "supports_credentials": True}})
+
+# ── Access token ─────────────────────────────────────────────────────
+# CORS only constrains browsers. Anything on the same network can still reach
+# this server directly, and these endpoints expose a live camera feed,
+# enrolled face data and the configured Gemini key. access_control gates them
+# whenever we are not bound to loopback.
+install_access_control(app)
 
 # ── Rate limiter (in-memory, no Redis required) ────────────────────
 limiter = Limiter(
@@ -1271,9 +1280,16 @@ def api_face_delete(name: Optional[str] = None):
     return jsonify({"success": ok, "name": name})
 
 
-def main():
+def build_arg_parser() -> argparse.ArgumentParser:
+    """Built separately from main() so the defaults can be tested."""
     parser = argparse.ArgumentParser(description="NetraSense YOLO Vision Server")
-    parser.add_argument("--host", type=str, default="0.0.0.0", help="Host address (default: 0.0.0.0)")
+    parser.add_argument(
+        "--host",
+        type=str,
+        default="127.0.0.1",
+        help="Host address (default: 127.0.0.1, this machine only). Use 0.0.0.0 to "
+        "allow other devices on your network; that requires an access token.",
+    )
     parser.add_argument("--port", type=int, default=5000, help="Port to listen on (default: 5000)")
     parser.add_argument("--camera", type=str, default="0", help="Camera index or stream URL")
     parser.add_argument("--capture-dir", type=str, default="captures", help="Directory for webcam JPEG captures")
@@ -1298,8 +1314,18 @@ def main():
     parser.add_argument("--debounce-count", type=int, default=1, help="Consecutive readings to confirm state transition (default: 1)")
     parser.add_argument("--dataset-dir", type=str, default=None, help="Enable dataset collection; save frames + metadata to this directory")
     parser.add_argument("--allowed-origins", type=str, default=None, help="Comma-separated CORS allowed origins (overrides NETRASENSE_CORS_ORIGINS env)")
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Serve on the network with no access token. Anyone who can reach this "
+        "port gets the camera feed and the enrolled face data.",
+    )
 
-    args = parser.parse_args()
+    return parser
+
+
+def main():
+    args = build_arg_parser().parse_args()
 
     # Configure obstacle evaluator from CLI flags
     obstacle_evaluator.update_config(
@@ -1316,6 +1342,8 @@ def main():
         global allowed_origins
         allowed_origins = [o.strip() for o in args.allowed_origins.split(",") if o.strip()]
     init_vision_engine(args)
+
+    configure_access(host=args.host, insecure=args.insecure)
 
     print(f"\nNetraSense YOLO Stream running at http://localhost:{args.port}/video_feed")
     print(f"Telemetry API running at http://localhost:{args.port}/api/latest\n")
