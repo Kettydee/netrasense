@@ -364,7 +364,7 @@ export function FaceMoodIdentifier({ getFrameBase64 }: FaceMoodIdentifierProps) 
       {/* Enrolled Contacts Pill List */}
       <div className="space-y-2 pt-2">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-black text-muted-foreground uppercase tracking-wider">
+          <span className="text-xs font-black text-muted-foreground font-semibold">
             Enrolled Contacts ({profiles.length}):
           </span>
           <span className="text-[11px] text-muted-foreground">

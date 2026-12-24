@@ -373,7 +373,7 @@ export function SmartSceneDescriber({
           <div className="flex items-center justify-between gap-2 border-b border-border/40 pb-2">
             <div className="flex items-center gap-1.5">
               <Bot className="size-3.5 text-primary" />
-              <span className="text-xs font-bold uppercase tracking-wider text-primary">
+              <span className="text-xs font-bold font-semibold text-primary">
                 {sceneResult ? "Scene Narrative" : "Currency & Document Reader"}
               </span>
               <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-muted-foreground">

@@ -241,3 +241,30 @@ export function toCsv(rows: Telemetry[]): string {
   );
   return [header.join(","), ...body].join("\n");
 }
+
+/**
+ * Status strings arrive SHOUTING from several sources. Lower-case them for
+ * reading while keeping the acronyms people actually recognise.
+ */
+const KEEP_UPPERCASE = new Set([
+  "USB",
+  "AI",
+  "FPS",
+  "YOLO",
+  "HC-SR04",
+  "CM",
+  "ID",
+  "SOS",
+  "GPU",
+  "CPU",
+]);
+
+export function prettyStatus(value: string): string {
+  const words = value.split(" ").map((word) => {
+    const bare = word.replace(/[()·]/g, "");
+    if (KEEP_UPPERCASE.has(bare)) return word;
+    return word.toLowerCase();
+  });
+  const joined = words.join(" ");
+  return joined.charAt(0).toUpperCase() + joined.slice(1);
+}
