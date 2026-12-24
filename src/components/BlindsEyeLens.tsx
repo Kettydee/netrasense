@@ -45,15 +45,24 @@ interface YoloStatus {
 
 export interface VisionTelemetryEvent {
   object: string;
+  direction: "left" | "center" | "right";
+}
+
+/** A frame's worth of detections, for the proximity radar. */
+export interface VisionDetection {
+  label: string;
+  direction: "left" | "center" | "right";
 }
 
 interface BlindsEyeLensProps {
   onVisionTelemetry?: (event: VisionTelemetryEvent) => void;
+  onDetections?: (items: VisionDetection[]) => void;
   onCameraStatusChange?: (active: boolean) => void;
 }
 
 export function BlindsEyeLens({
   onVisionTelemetry,
+  onDetections,
   onCameraStatusChange,
 }: BlindsEyeLensProps = {}) {
   const [engineMode, setEngineMode] = useState<"yolo" | "browser">("browser");
@@ -93,6 +102,8 @@ export function BlindsEyeLens({
   const lastTelemetryRef = useRef<{ object: string; at: number } | null>(null);
   const onVisionTelemetryRef = useRef(onVisionTelemetry);
   onVisionTelemetryRef.current = onVisionTelemetry;
+  const onDetectionsRef = useRef(onDetections);
+  onDetectionsRef.current = onDetections;
 
   useEffect(() => {
     // Report either camera source shown by this component: browser camera or YOLO server stream.
@@ -108,13 +119,16 @@ export function BlindsEyeLens({
   const announcedObjectsRef = useRef<Map<string, number>>(new Map());
   const lastSeenObjectsRef = useRef<Map<string, number>>(new Map());
 
-  const reportVisionTelemetry = useCallback((object: string) => {
-    const now = Date.now();
-    const last = lastTelemetryRef.current;
-    if (last?.object === object && now - last.at < 3500) return;
-    lastTelemetryRef.current = { object, at: now };
-    onVisionTelemetryRef.current?.({ object });
-  }, []);
+  const reportVisionTelemetry = useCallback(
+    (object: string, direction: "left" | "center" | "right") => {
+      const now = Date.now();
+      const last = lastTelemetryRef.current;
+      if (last?.object === object && now - last.at < 3500) return;
+      lastTelemetryRef.current = { object, at: now };
+      onVisionTelemetryRef.current?.({ object, direction });
+    },
+    [],
+  );
 
   // Capture current camera frame as Base64 for multimodal AI scene analysis
   const captureFrameBase64 = useCallback((): string | null => {
@@ -209,7 +223,7 @@ export function BlindsEyeLens({
                 setIsServerLive(true);
 
                 if (data.closest_obstacle?.object && data.closest_obstacle.object !== "Clear") {
-                  reportVisionTelemetry(data.closest_obstacle.object);
+                  reportVisionTelemetry(data.closest_obstacle.object, "center");
                 }
               }
               return;
@@ -568,6 +582,12 @@ export function BlindsEyeLens({
                 browserDetectionSignatureRef.current = stateSignature;
                 setBrowserDetectedItem(summary);
                 setBrowserDetections(uniqueStateDetections);
+                onDetectionsRef.current?.(
+                  uniqueStateDetections.map((item) => ({
+                    label: item.label,
+                    direction: item.direction as "left" | "center" | "right",
+                  })),
+                );
               }
 
               // The ultrasonic sensor faces forward, so only a centred object may name its
@@ -577,7 +597,7 @@ export function BlindsEyeLens({
                 const centre = p.bbox[0] + p.bbox[2] / 2;
                 return centre >= sourceWidth / 3 && centre < (sourceWidth * 2) / 3;
               });
-              if (ahead) reportVisionTelemetry(ahead.class);
+              if (ahead) reportVisionTelemetry(ahead.class, "center");
             }
           } catch (error) {
             console.error("Primary object detection failed:", error);
