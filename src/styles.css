@@ -836,3 +836,221 @@ html:not(.dark) .story-veil {
     opacity: 1;
   }
 }
+
+/* ── Goo: the wobbly eye, jelly letters and dripping panels (landing page) ── */
+
+.goo-eye {
+  cursor: pointer;
+  overflow: visible;
+  filter: drop-shadow(0 18px 40px hsl(var(--primary) / 0.25));
+  -webkit-tap-highlight-color: transparent;
+}
+.goo-eye-white {
+  fill: #eef7f9;
+}
+html:not(.dark) .goo-eye-white {
+  fill: #ffffff;
+  stroke: hsl(var(--foreground) / 0.12);
+  stroke-width: 3;
+}
+.goo-eye-iris {
+  fill: hsl(var(--primary));
+}
+.goo-eye-ring {
+  fill: none;
+  stroke: hsl(var(--background) / 0.35);
+  stroke-width: 5;
+}
+.goo-eye-pupil {
+  fill: #05080d;
+}
+.goo-eye-glint {
+  fill: #ffffff;
+}
+.goo-eye-ball {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  transition: transform 110ms ease-in;
+}
+.goo-eye-ball.is-blinking {
+  transform: scaleY(0.06);
+}
+.goo-eye.is-squished {
+  animation: eye-squish 700ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes eye-squish {
+  0% {
+    transform: scale(1, 1);
+  }
+  25% {
+    transform: scale(1.18, 0.82);
+  }
+  45% {
+    transform: scale(0.88, 1.12);
+  }
+  65% {
+    transform: scale(1.06, 0.95);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+.jelly-letter {
+  display: inline-block;
+  transform-origin: 50% 85%;
+  animation: letter-drop 900ms cubic-bezier(0.25, 1.4, 0.45, 1) both;
+  animation-delay: calc(var(--i, 0) * 32ms);
+}
+.jelly-letter.is-landed {
+  animation: none;
+}
+.jelly-letter.is-wobbling {
+  animation: jelly 750ms ease-out;
+}
+@keyframes letter-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-0.55em) scale(0.9, 1.25);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(0.04em) scale(1.12, 0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes jelly {
+  0% {
+    transform: scale(1, 1);
+  }
+  30% {
+    transform: scale(1.25, 0.75);
+  }
+  42% {
+    transform: scale(0.78, 1.22);
+  }
+  55% {
+    transform: scale(1.12, 0.88);
+  }
+  70% {
+    transform: scale(0.96, 1.04);
+  }
+  85% {
+    transform: scale(1.03, 0.97);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+.goo-panel {
+  --goo: hsl(var(--primary));
+  --goo-ink: hsl(var(--background));
+  position: relative;
+  color: var(--goo-ink);
+}
+.goo-brass {
+  --goo: hsl(var(--brass));
+  --goo-ink: #0b0f14;
+}
+.goo-body {
+  position: relative;
+  z-index: 1;
+  background: var(--goo);
+  border-radius: 3.5rem 3rem 3.25rem 3.75rem / 3rem 3.5rem 3.25rem 3rem;
+  animation: goo-wobble 9s ease-in-out infinite;
+}
+@keyframes goo-wobble {
+  0%,
+  100% {
+    border-radius: 3.5rem 3rem 3.25rem 3.75rem / 3rem 3.5rem 3.25rem 3rem;
+  }
+  33% {
+    border-radius: 3rem 3.75rem 3rem 3.25rem / 3.5rem 3rem 3.75rem 3.25rem;
+  }
+  66% {
+    border-radius: 3.75rem 3.25rem 3.75rem 3rem / 3.25rem 3.75rem 3rem 3.5rem;
+  }
+}
+.goo-panel .text-muted-foreground {
+  color: color-mix(in srgb, var(--goo-ink) 78%, transparent);
+}
+.goo-drips {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 0;
+  pointer-events: none;
+}
+.goo-drip {
+  --scale: 1;
+  position: absolute;
+  top: -4px;
+  width: calc(var(--w) * var(--scale));
+  height: calc(var(--len) * var(--scale) * (0.22 + 0.78 * var(--drip, 0)) + 4px);
+  background: var(--goo);
+  border-radius: 0 0 999px 999px;
+  transform-origin: top center;
+  animation: drip-sway var(--sway, 3s) ease-in-out infinite alternate;
+  transition: height 120ms linear;
+}
+/* The soft neck where a drip leaves the panel. */
+.goo-drip::before,
+.goo-drip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  background: radial-gradient(circle at 0 100%, transparent 13.5px, var(--goo) 14px);
+}
+.goo-drip::before {
+  left: -14px;
+}
+.goo-drip::after {
+  right: -14px;
+  transform: scaleX(-1);
+}
+@media (max-width: 640px) {
+  .goo-drip {
+    --scale: 0.6;
+  }
+  .goo-drip:nth-child(even) {
+    display: none;
+  }
+}
+@keyframes drip-sway {
+  from {
+    transform: scaleY(0.92);
+  }
+  to {
+    transform: scaleY(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jelly-letter,
+  .jelly-letter.is-wobbling,
+  .goo-body,
+  .goo-drip,
+  .goo-eye.is-squished {
+    animation: none;
+  }
+  .goo-eye-ball {
+    transition: none;
+  }
+}
+.goo-button {
+  background: #0b0f14;
+  color: #f3f6f8;
+  border-radius: 999px;
+}
+.goo-button:hover {
+  background: #1b2430;
+}
+.goo-button:focus-visible {
+  outline: 3px solid #0b0f14;
+  outline-offset: 3px;
+}

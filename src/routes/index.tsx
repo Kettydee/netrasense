@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/BrandMark";
 import { SonarScene } from "@/components/three/Scene";
 import { ScrollStory } from "@/components/ScrollStory";
+import { GooEye } from "@/components/goo/GooEye";
+import { BouncyText } from "@/components/goo/BouncyText";
+import { GooPanel } from "@/components/goo/GooPanel";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/")({
@@ -137,30 +140,39 @@ function Index() {
             </div>
           </header>
 
-          <section className="hero-lift mx-auto flex min-h-[clamp(28rem,68vh,40rem)] max-w-6xl flex-col justify-center px-4 pb-20 pt-10 lg:px-8 lg:pb-28">
-            <h1 className="display max-w-4xl text-[clamp(2.75rem,8.5vw,6.5rem)]">
-              <span className="block text-foreground/45">Sound goes out.</span>
-              <span className="block text-foreground">Something comes back.</span>
-            </h1>
+          <section className="hero-lift mx-auto grid min-h-[clamp(28rem,68vh,40rem)] max-w-6xl items-center gap-x-10 px-4 pb-20 pt-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:px-8 lg:pb-28">
+            <GooEye className="mb-6 w-28 sm:w-36 lg:order-2 lg:mb-0 lg:w-[clamp(15rem,24vw,21rem)]" />
+            <div className="lg:order-1">
+              <h1 className="display max-w-4xl text-[clamp(2.75rem,8.5vw,6.5rem)]">
+                <BouncyText className="block text-foreground/45" text="Sound goes out." />
+                <BouncyText
+                  className="block text-foreground"
+                  text="Something comes back."
+                  start={15}
+                />
+              </h1>
 
-            <p className="mt-8 max-w-xl text-lg leading-relaxed text-muted-foreground">
-              NetraSense measures what stands ahead of you, says it out loud, and keeps the people
-              who care about you in the loop — for anyone navigating with little or no sight.
-            </p>
+              <p className="mt-8 max-w-xl text-lg leading-relaxed text-muted-foreground">
+                NetraSense measures what stands ahead of you, says it out loud, and keeps the people
+                who care about you in the loop — for anyone navigating with little or no sight.
+              </p>
 
-            <div className="mt-10 flex flex-wrap items-center gap-3">
-              <Button asChild size="lg" className="text-base">
-                <Link to={destination}>{session ? "Go to dashboard" : "Create your account"}</Link>
-              </Button>
-              <Button asChild size="lg" variant="outline" className="text-base">
-                <Link to="/auth">Caregiver sign in</Link>
-              </Button>
+              <div className="mt-10 flex flex-wrap items-center gap-3">
+                <Button asChild size="lg" className="text-base">
+                  <Link to={destination}>
+                    {session ? "Go to dashboard" : "Create your account"}
+                  </Link>
+                </Button>
+                <Button asChild size="lg" variant="outline" className="text-base">
+                  <Link to="/auth">Caregiver sign in</Link>
+                </Button>
+              </div>
+
+              <p className="readout mt-12 flex items-center gap-2.5 text-sm text-muted-foreground">
+                <span className="echo-dot size-2 rounded-full bg-primary" aria-hidden="true" />
+                Ultrasonic range 2–400 cm, paired with in-browser object detection
+              </p>
             </div>
-
-            <p className="readout mt-12 flex items-center gap-2.5 text-sm text-muted-foreground">
-              <span className="echo-dot size-2 rounded-full bg-primary" aria-hidden="true" />
-              Ultrasonic range 2–400 cm, paired with in-browser object detection
-            </p>
           </section>
         </div>
       </div>
@@ -171,73 +183,73 @@ function Index() {
         {/* ── Capabilities ─────────────────────────────────────────── */}
         <section
           aria-labelledby="capabilities-heading"
-          className="mx-auto max-w-6xl px-4 pb-20 lg:px-8 lg:pb-28"
+          className="mx-auto max-w-6xl px-4 pb-48 lg:px-8"
         >
-          <h2 id="capabilities-heading" className="display text-[clamp(1.9rem,4.5vw,3.25rem)]">
-            How it holds together
-          </h2>
-
-          <div className="mt-12 grid gap-5 md:grid-cols-3">
-            {CAPABILITIES.map((capability) => (
-              <article key={capability.title} className="rise-in surface-card card-brass p-7">
-                <h3 className="display-sm text-lg">{capability.title}</h3>
-                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  {capability.body}
-                </p>
-              </article>
-            ))}
-          </div>
+          <GooPanel tone="cyan" layout="a">
+            <div className="px-7 py-12 sm:px-12 sm:py-16">
+              <h2 id="capabilities-heading" className="display text-[clamp(1.9rem,4.5vw,3.25rem)]">
+                How it holds together
+              </h2>
+              <div className="mt-10 grid gap-10 md:grid-cols-3">
+                {CAPABILITIES.map((capability) => (
+                  <article key={capability.title} className="rise-in">
+                    <h3 className="display-sm text-xl">{capability.title}</h3>
+                    <p className="mt-3 text-[0.95rem] leading-relaxed text-muted-foreground">
+                      {capability.body}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </GooPanel>
         </section>
 
         {/* ── Contact and support ──────────────────────────────────── */}
-        <section
-          aria-labelledby="connect-heading"
-          className="mx-auto max-w-6xl border-t border-border px-4 py-20 lg:px-8"
-        >
-          <h2 id="connect-heading" className="display text-[clamp(1.6rem,3.5vw,2.5rem)]">
-            Get in touch
-          </h2>
+        <section aria-labelledby="connect-heading" className="mx-auto max-w-6xl px-4 pb-48 lg:px-8">
+          <GooPanel tone="brass" layout="b">
+            <div className="px-7 py-12 sm:px-12 sm:py-16">
+              <h2 id="connect-heading" className="display text-[clamp(1.6rem,3.5vw,2.5rem)]">
+                Get in touch
+              </h2>
 
-          <div className="mt-10 grid gap-5 md:grid-cols-2">
-            <article id="contact" className="rise-in surface-card flex scroll-mt-24 flex-col p-7">
-              <div className="flex-1">
-                <div className="mb-5 flex size-10 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
-                  <Mail className="size-5" aria-hidden="true" />
-                </div>
-                <h3 className="display-sm text-xl">Ask a question</h3>
-                <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-                  Questions about wiring the ultrasonic sensor, pairing a caregiver account, or the
-                  accessibility work? Write to us directly.
-                </p>
-              </div>
-              <Button asChild variant="outline" className="mt-6 w-full">
-                <a href="mailto:contact@netrasense.org">Send an email</a>
-              </Button>
-            </article>
+              <div className="mt-10 grid gap-10 md:grid-cols-2">
+                <article id="contact" className="rise-in flex scroll-mt-24 flex-col">
+                  <div className="flex-1">
+                    <Mail className="mb-4 size-7" aria-hidden="true" />
+                    <h3 className="display-sm text-xl">Ask a question</h3>
+                    <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
+                      Questions about wiring the ultrasonic sensor, pairing a caregiver account, or
+                      the accessibility work? Write to us directly.
+                    </p>
+                  </div>
+                  <Button asChild className="goo-button mt-6 w-full sm:w-auto">
+                    <a href="mailto:contact@netrasense.org">Send an email</a>
+                  </Button>
+                </article>
 
-            <article id="support" className="rise-in surface-card flex scroll-mt-24 flex-col p-7">
-              <div className="flex-1">
-                <div className="mb-5 flex size-10 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 text-emerald-400">
-                  <Heart className="size-5" aria-hidden="true" />
-                </div>
-                <h3 className="display-sm text-xl">Help build it</h3>
-                <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-                  NetraSense is open source. The project needs testing on more hardware, more
-                  obstacle classes, and people willing to try it and say what broke.
-                </p>
+                <article id="support" className="rise-in flex scroll-mt-24 flex-col">
+                  <div className="flex-1">
+                    <Heart className="mb-4 size-7" aria-hidden="true" />
+                    <h3 className="display-sm text-xl">Help build it</h3>
+                    <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
+                      NetraSense is open source. The project needs testing on more hardware, more
+                      obstacle classes, and people willing to try it and say what broke.
+                    </p>
+                  </div>
+                  <Button asChild className="goo-button mt-6 w-full gap-2 sm:w-auto">
+                    <a
+                      href="https://github.com/Kettydee/netrasense"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Github className="size-4" aria-hidden="true" />
+                      View the repository
+                    </a>
+                  </Button>
+                </article>
               </div>
-              <Button asChild className="mt-6 w-full gap-2">
-                <a
-                  href="https://github.com/Kettydee/netrasense"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Github className="size-4" aria-hidden="true" />
-                  View the repository
-                </a>
-              </Button>
-            </article>
-          </div>
+            </div>
+          </GooPanel>
         </section>
 
         <footer className="mx-auto max-w-6xl px-4 pb-14 lg:px-8">
