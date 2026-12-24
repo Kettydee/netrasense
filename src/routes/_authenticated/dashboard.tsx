@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
-  Footprints,
+  Ruler,
   PartyPopper,
   PhoneCall,
   Radar,
@@ -458,15 +458,6 @@ function DashboardPage() {
     return 0;
   });
 
-  const [localDailyDistM, setLocalDailyDistM] = useState<number>(() => {
-    if (typeof window !== "undefined") {
-      return Number(
-        window.localStorage.getItem(`netrasense:dist_${userId || "guest"}_${today}`) || 0,
-      );
-    }
-    return 0;
-  });
-
   const [localLifetimeMinutes, setLocalLifetimeMinutes] = useState<number>(() => {
     if (typeof window !== "undefined") {
       return Number(
@@ -638,7 +629,6 @@ function DashboardPage() {
         const currentThreat = classifyDistance(currentSensorDist);
         const isObstacle = currentThreat !== "Normal";
         let newDodged = localDailyDodged;
-        const newDist = localDailyDistM + 15;
 
         if (isObstacle) {
           newDodged += 1;
@@ -649,14 +639,6 @@ function DashboardPage() {
               String(newDodged),
             );
           }
-        }
-
-        setLocalDailyDistM(newDist);
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem(
-            `netrasense:dist_${userId || "guest"}_${today}`,
-            String(newDist),
-          );
         }
 
         const newIncident: Telemetry = {
@@ -693,7 +675,6 @@ function DashboardPage() {
             });
 
           const totalDodged = (todayStats?.obstacles_avoided ?? 0) + (isObstacle ? 1 : 0);
-          const totalDistM = Number(todayStats?.safe_distance_walked_m ?? 0) + 15;
 
           void Promise.resolve(
             supabase.from("daily_stats").upsert(
@@ -701,7 +682,6 @@ function DashboardPage() {
                 user_id: userId,
                 date: today,
                 obstacles_avoided: totalDodged,
-                safe_distance_walked_m: totalDistM,
               },
               { onConflict: "user_id,date" },
             ),
@@ -715,7 +695,7 @@ function DashboardPage() {
         }
       }
     },
-    [userId, today, todayStats, localDailyDodged, localDailyDistM, queryClient],
+    [userId, today, todayStats, localDailyDodged, queryClient],
   );
 
   useEffect(() => {
@@ -950,17 +930,14 @@ function DashboardPage() {
     const prev = todayStats;
     const isObstacle = level !== "Normal";
     const nextDodged = (prev?.obstacles_avoided ?? 0) + (isObstacle ? 1 : 0);
-    const nextDist = Number(prev?.safe_distance_walked_m ?? 0) + 18;
 
     setLocalDailyDodged((p) => p + (isObstacle ? 1 : 0));
-    setLocalDailyDistM((p) => p + 18);
 
     const { error: statsError } = await supabase.from("daily_stats").upsert(
       {
         user_id: userId,
         date: today,
         obstacles_avoided: nextDodged,
-        safe_distance_walked_m: nextDist,
       },
       { onConflict: "user_id,date" },
     );
@@ -977,13 +954,6 @@ function DashboardPage() {
   // 1. Obstacles dodged TODAY (refreshes to 0 on next day)
   const obstaclesToday = Math.max(todayStats?.obstacles_avoided ?? 0, localDailyDodged);
   const obstacleTrend = obstaclesToday - (yesterdayStats?.obstacles_avoided ?? 0);
-
-  // 2. Safe distance explored TODAY (refreshes to 0 on next day)
-  const distanceWalkedTodayM = Math.max(
-    Number(todayStats?.safe_distance_walked_m ?? 0),
-    localDailyDistM,
-  );
-  const distanceKm = (distanceWalkedTodayM / 1000).toFixed(2);
 
   // 3. Active assistance time LIFETIME (from account creation until account deletion)
   const historicalLifetimeMinutes = (statsQuery.data ?? []).reduce(
@@ -1032,6 +1002,14 @@ function DashboardPage() {
     ...liveIncidents,
     ...(telemetryQuery.data ?? []).filter((t) => !liveIncidents.some((li) => li.id === t.id)),
   ].slice(0, 5);
+
+  // The closest the wearer came to anything today, from logged readings only.
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const todaysMeasured = allIncidents
+    .filter((t) => t.distance_cm !== null && new Date(t.created_at) >= startOfToday)
+    .map((t) => Number(t.distance_cm));
+  const closestApproachCm = todaysMeasured.length > 0 ? Math.min(...todaysMeasured) : null;
 
   if (telemetryQuery.isLoading || statsQuery.isLoading) {
     return (
@@ -1190,10 +1168,14 @@ function DashboardPage() {
               }
             />
             <StatCard
-              icon={Footprints}
-              label="Safe distance explored"
-              value={`${distanceKm} km`}
-              sub="Navigated with assistance today"
+              icon={Ruler}
+              label="Closest approach today"
+              value={closestApproachCm === null ? "\u2014" : `${Math.round(closestApproachCm)} cm`}
+              sub={
+                closestApproachCm === null
+                  ? "No readings logged yet today"
+                  : "Nearest measured obstacle"
+              }
             />
             <StatCard
               icon={Activity}
