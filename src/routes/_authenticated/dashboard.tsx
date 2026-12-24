@@ -7,7 +7,6 @@ import {
   PartyPopper,
   PhoneCall,
   Radar,
-  Radio,
   TrendingDown,
   TrendingUp,
   Volume2,
@@ -34,6 +33,7 @@ import {
   MAX_DISTANCE_CM,
   classifyDistance,
   localDate,
+  prettyStatus,
   relativeTime,
   speak,
   threatStyles,
@@ -201,7 +201,7 @@ function DistanceMeter({
           y="108"
           textAnchor="middle"
           fill="#94a3b8"
-          className="text-xs font-bold uppercase tracking-widest"
+          className="text-xs font-semibold"
           style={{ fill: "#94a3b8" }}
         >
           {hasData ? "cm" : "no data"}
@@ -293,9 +293,7 @@ function EnsembleSignalCard({ ensemble }: { ensemble: EnsembleBreakdown }) {
   return (
     <div className="rounded-xl border border-border bg-surface-elevated p-4">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-extrabold uppercase tracking-widest text-muted-foreground">
-          Ensemble Signal Fusion
-        </h3>
+        <h3 className="display-sm text-sm">Ensemble Signal Fusion</h3>
         <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
           {ensemble.sensing_state ?? "SENSING STATE UNKNOWN"}
         </span>
@@ -372,9 +370,7 @@ function EnsembleSignalCard({ ensemble }: { ensemble: EnsembleBreakdown }) {
 
           {/* Fused result footer */}
           <div className="mt-3 flex items-center justify-between rounded-lg border border-cyan-500/30 bg-cyan-500/5 px-3 py-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-cyan-400">
-              Fused Result
-            </span>
+            <span className="text-[11px] font-semibold text-primary">Fused Result</span>
             <div className="flex items-center gap-3">
               <span className="font-mono text-sm font-black text-foreground tabular-nums">
                 {ensemble.fused_distance_cm !== null
@@ -796,6 +792,8 @@ function DashboardPage() {
   const arduinoStatus = isWebSerialConnected
     ? "CONNECTED (USB)"
     : (hw?.arduino?.status ?? "DISCONNECTED");
+  // Substring checks are unsafe here: "DISCONNECTED" contains "CONNECTED".
+  const isArduinoConnected = isWebSerialConnected || /^CONNECTED\b/.test(hw?.arduino?.status ?? "");
   const systemStatus = isWebSerialConnected ? "ONLINE" : (hw?.system?.status ?? "NO HARDWARE");
 
   // Ensemble signal breakdown (from unified /api/status)
@@ -1225,82 +1223,14 @@ function DashboardPage() {
           <section aria-labelledby="live-heading" className="surface-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="size-2.5 rounded-full bg-cyan-400 animate-pulse" />
-                  <h2 id="live-heading" className="text-xl font-bold tracking-tight">
-                    LIVE ENVIRONMENT
-                  </h2>
-                </div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mt-1">
-                  Active Obstacle Telemetry & Spatial Positioning
+                <h2 id="live-heading" className="display-sm text-lg">
+                  Sensor detail
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  The exact reading behind the radar, and what the system will say out loud.
                 </p>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
-                    isObstacleWarning
-                      ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
-                      : isObstacleClear
-                        ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                        : isSensorError
-                          ? "bg-rose-500/15 text-rose-400 border border-rose-500/30"
-                          : "bg-zinc-500/15 text-zinc-400 border border-zinc-500/30"
-                  }`}
-                >
-                  <Radio aria-hidden="true" className="size-3.5" />
-                  <span>
-                    {isObstacleWarning
-                      ? "OBSTACLE WARNING"
-                      : isObstacleClear
-                        ? "PATHWAY CLEAR"
-                        : isSensorError
-                          ? "SENSOR ERROR"
-                          : "SENSOR UNAVAILABLE"}
-                  </span>
-                  <span className="text-[10px] opacity-75 font-mono">({sensorFreshnessText})</span>
-                </span>
-                <span
-                  className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-black uppercase tracking-wider border ${
-                    !hasSensorData
-                      ? "bg-zinc-500/10 text-zinc-400 border-zinc-500/30"
-                      : level === "Collision"
-                        ? "bg-rose-500/20 text-rose-400 border-rose-500/40 animate-pulse"
-                        : level === "Alarming"
-                          ? "bg-orange-500/20 text-orange-400 border-orange-500/40"
-                          : level === "Warning"
-                            ? "bg-amber-500/20 text-amber-400 border-amber-500/40"
-                            : "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                  }`}
-                >
-                  {hasSensorData ? (
-                    level === "Collision" ? (
-                      <>
-                        <span aria-hidden="true">🔴</span>
-                        <span>ALERT (COLLISION)</span>
-                      </>
-                    ) : level === "Alarming" ? (
-                      <>
-                        <span aria-hidden="true">🟠</span>
-                        <span>ALERT (ALARM)</span>
-                      </>
-                    ) : level === "Warning" ? (
-                      <>
-                        <span aria-hidden="true">🟡</span>
-                        <span>WARNING</span>
-                      </>
-                    ) : (
-                      <>
-                        <span aria-hidden="true">🟢</span>
-                        <span>NORMAL</span>
-                      </>
-                    )
-                  ) : (
-                    <span>⚪ {NO_DATA_SENTINEL}</span>
-                  )}
-                  <span className="text-[10px] opacity-75 font-mono">({sensorFreshnessText})</span>
-                </span>
-              </div>
+              <span className="readout text-xs text-muted-foreground">{sensorFreshnessText}</span>
             </div>
 
             <div aria-live="polite" className="mt-3 text-base font-semibold">
@@ -1389,70 +1319,46 @@ function DashboardPage() {
         <div className="space-y-6">
           {/* DEVICE STATUS CARD — all values from runtime state */}
           <section aria-labelledby="device-status-heading" className="surface-card p-5">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h2
-                id="device-status-heading"
-                className="text-xs font-extrabold uppercase tracking-widest text-muted-foreground"
-              >
-                DEVICE STATUS
+            <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
+              <h2 id="device-status-heading" className="display-sm text-sm">
+                Device
               </h2>
-              <div className="flex items-center gap-2">
-                {isWebSerialConnected ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 border-rose-500/40 text-rose-400 hover:bg-rose-500/10 text-xs px-2.5 font-bold"
-                    onClick={() => webSerialManager.disconnect()}
-                  >
-                    Disconnect USB
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 text-xs px-2.5 font-bold flex items-center gap-1 shadow-sm"
-                    onClick={() => webSerialManager.connect()}
-                    title="Direct in-browser USB connection (Zero Python / Zero Terminal needed)"
-                  >
-                    🔌 Connect USB
-                  </Button>
-                )}
+              <span
+                className={`flex items-center gap-2 text-xs font-semibold ${
+                  systemStatus === "ONLINE" ? "text-normal" : "text-muted-foreground"
+                }`}
+              >
                 <span
-                  className={`flex items-center gap-1.5 text-xs font-bold ${
-                    systemStatus === "ONLINE" ? "text-emerald-400" : "text-zinc-400"
+                  className={`size-2 rounded-full ${
+                    systemStatus === "ONLINE" ? "echo-dot bg-normal" : "bg-muted-foreground/60"
                   }`}
-                >
-                  <span
-                    className={`size-2 rounded-full ${
-                      systemStatus === "ONLINE" ? "bg-emerald-400 animate-pulse" : "bg-zinc-400"
-                    }`}
-                  />
-                  {systemStatus === "ONLINE"
-                    ? isWebSerialConnected
-                      ? "ONLINE (USB)"
-                      : "ONLINE"
-                    : "NO HARDWARE"}
-                </span>
-              </div>
+                  aria-hidden="true"
+                />
+                {systemStatus === "ONLINE"
+                  ? isWebSerialConnected
+                    ? "Online over USB"
+                    : "Online"
+                  : "No hardware"}
+              </span>
             </div>
 
             <ul className="mt-3 divide-y divide-border/60 text-sm">
               {/* Arduino Serial */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">Arduino Serial</span>
+                <span className="text-muted-foreground font-medium">Arduino serial</span>
                 <span
-                  className={`font-mono text-xs font-bold ${
-                    arduinoStatus.includes("CONNECTED") ? "text-emerald-400" : "text-zinc-400"
+                  className={`readout text-xs font-semibold ${
+                    isArduinoConnected ? "text-normal" : "text-muted-foreground"
                   }`}
                 >
-                  {arduinoStatus}
+                  {prettyStatus(arduinoStatus)}
                 </span>
               </li>
               {/* HC-SR04 Ultrasonic */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">HC-SR04 Ultrasonic</span>
+                <span className="text-muted-foreground font-medium">HC-SR04 ultrasonic</span>
                 <span
-                  className={`font-mono text-xs font-bold ${
+                  className={`readout text-xs font-semibold ${
                     isObstacleWarning
                       ? "text-amber-400"
                       : isObstacleClear
@@ -1464,26 +1370,26 @@ function DashboardPage() {
                 >
                   {isWebSerialConnected
                     ? !isWebSerialFresh
-                      ? "SENSOR UNAVAILABLE (USB)"
+                      ? "No reading (USB)"
                       : webSerialData
                         ? isObstacleWarning
-                          ? "OBSTACLE WARNING (USB)"
-                          : "CLEAR (USB)"
-                        : "CONNECTED · NO READINGS"
+                          ? "Obstacle ahead (USB)"
+                          : "Clear (USB)"
+                        : "Connected, no readings"
                     : obstacleState === "OBSTACLE_WARNING"
-                      ? "OBSTACLE WARNING"
+                      ? "Obstacle ahead"
                       : obstacleState === "CLEAR"
-                        ? "CLEAR"
+                        ? "Clear"
                         : obstacleState === "SENSOR_ERROR"
-                          ? "SENSOR ERROR"
-                          : "SENSOR UNAVAILABLE"}
+                          ? "Sensor error"
+                          : "No reading"}
                 </span>
               </li>
               {/* Camera Stream */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">Camera Stream</span>
+                <span className="text-muted-foreground font-medium">Camera</span>
                 <span
-                  className={`font-mono text-xs font-bold ${
+                  className={`readout text-xs font-semibold ${
                     cameraStatus === "ACTIVE"
                       ? "text-emerald-400"
                       : cameraStatus === "ERROR"
@@ -1492,27 +1398,29 @@ function DashboardPage() {
                   }`}
                 >
                   {browserCameraActive
-                    ? "ACTIVE (BROWSER)"
+                    ? "Active in browser"
                     : cameraStatus === "ACTIVE"
-                      ? `ACTIVE (${hw?.camera?.fps?.toFixed(0) ?? 0} FPS)`
-                      : cameraStatus}
+                      ? `Active · ${hw?.camera?.fps?.toFixed(0) ?? 0} FPS`
+                      : prettyStatus(cameraStatus)}
                 </span>
               </li>
               {/* AI Engine */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">AI Engine</span>
+                <span className="text-muted-foreground font-medium">AI engine</span>
                 <span
-                  className={`font-mono text-xs font-bold ${
+                  className={`readout text-xs font-semibold ${
                     aiProcessing ? "text-cyan-400" : aiLoaded ? "text-amber-400" : "text-zinc-400"
                   }`}
                 >
-                  {hw?.ai?.model ? `${hw.ai.model} · ${aiStatus}` : aiStatus}
+                  {hw?.ai?.model
+                    ? `${hw.ai.model} · ${prettyStatus(aiStatus)}`
+                    : prettyStatus(aiStatus)}
                 </span>
               </li>
               {/* Last Telemetry Sync */}
               <li className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground font-medium">Last Telemetry Sync</span>
-                <span className="font-mono text-xs text-muted-foreground">
+                <span className="text-muted-foreground font-medium">Last reading</span>
+                <span className="readout text-xs text-muted-foreground">
                   {isWebSerialConnected
                     ? webSerialAgeSeconds !== null && isWebSerialFresh
                       ? `${webSerialAgeSeconds.toFixed(1)}s ago`
@@ -1527,16 +1435,16 @@ function DashboardPage() {
             {!isWebSerialConnected ? (
               <Button
                 size="default"
-                className="w-full mt-4 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 py-2.5 rounded-xl cursor-pointer"
+                className="mt-4 w-full"
                 onClick={() => webSerialManager.connect()}
               >
-                <span>🔌 Connect USB</span>
+                <span>Connect USB</span>
               </Button>
             ) : (
               <Button
                 size="default"
                 variant="outline"
-                className="w-full mt-4 border-rose-500/50 text-rose-400 hover:bg-rose-500/10 font-bold flex items-center justify-center gap-2 py-2.5 rounded-xl cursor-pointer"
+                className="mt-4 w-full border-destructive/40 text-destructive hover:bg-destructive/10"
                 onClick={() => webSerialManager.disconnect()}
               >
                 <span>Disconnect USB</span>
