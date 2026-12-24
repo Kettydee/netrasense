@@ -1,6 +1,8 @@
+import { BrandMark } from "@/components/BrandMark";
+import { AmbientScene } from "@/components/three/Scene";
 import { useEffect, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ShieldAlert, Loader2, Sparkles } from "lucide-react";
+import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -76,14 +78,17 @@ function AuthPage() {
   }
 
   return (
-    <div className="auth-page bg-background">
+    <div className="auth-page grain bg-background">
+      <AmbientScene className="scene-layer" />
+      <div className="scene-veil" />
+
       <main id="main-content" className="auth-panel">
-        <div className="mb-6 flex items-center justify-center gap-2">
-          <ShieldAlert aria-hidden="true" className="size-8 text-primary" />
-          <span className="text-2xl font-extrabold tracking-tight">NetraSense</span>
-        </div>
+        <Link to="/" className="mb-7 flex items-center justify-center gap-3">
+          <BrandMark className="size-10" />
+          <span className="display-sm text-2xl">NetraSense</span>
+        </Link>
         <section className="surface-card p-6 lg:p-8" aria-labelledby="auth-heading">
-          <h1 id="auth-heading" className="text-2xl font-extrabold">
+          <h1 id="auth-heading" className="display-sm text-2xl">
             {mode === "signin" ? "Sign in to your dashboard" : "Create your NetraSense account"}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
