@@ -93,7 +93,7 @@ function ProfilePage() {
     // Save locally first
     localStorage.setItem("netrasense:profile_local", JSON.stringify(form));
 
-    if (userId) {
+    if (userId && !userId.startsWith("demo-")) {
       const { error } = await supabase.from("profiles").upsert({
         id: userId,
         full_name: form.full_name,
@@ -104,10 +104,12 @@ function ProfilePage() {
         emergency_medical_notes: form.emergency_medical_notes,
       });
       if (error) {
-        console.warn("Supabase profile upsert warning (saved locally):", error);
-      } else {
-        void queryClient.invalidateQueries({ queryKey: ["profile", userId] });
+        console.warn("Supabase profile upsert failed:", error);
+        setBusy(false);
+        toast.error("Saved on this device only. Could not reach your account.");
+        return;
       }
+      void queryClient.invalidateQueries({ queryKey: ["profile", userId] });
     }
     setBusy(false);
     toast.success("Profile & Medical ID updated successfully.");
