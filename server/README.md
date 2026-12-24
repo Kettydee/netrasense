@@ -97,6 +97,34 @@ python test_threat_detection.py
 At the shared 100 cm and 300 cm boundaries, the wider upper range applies:
 both values are `WARNING`.
 
+### Reaching the server from your phone
+
+By default the server listens on `127.0.0.1`, so only this machine can reach
+it. That is deliberate: these endpoints hand out a live camera feed, the
+enrolled face data and the configured Gemini key, and none of them asked who
+was calling.
+
+To use it from another device on your network:
+
+```bash
+python vision_server.py --host 0.0.0.0 --port 5000
+```
+
+It prints an access token on startup. Paste that into **Settings → Vision
+server access token** in the web app, and set the server URL to this machine's
+address. Requests from this machine still need no token.
+
+To keep the same token between restarts, set it yourself:
+
+```bash
+export NETRASENSE_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(24))")
+python vision_server.py --host 0.0.0.0
+```
+
+`--insecure` turns the token off while still serving on the network. On shared
+Wi-Fi — a hostel, a campus, a cafe — anyone who can reach the port can then
+watch the camera and read the enrolled faces.
+
 ### 3. Server Endpoints
 
 - **Live Video Stream (MJPEG)**: `http://localhost:5000/video_feed`
