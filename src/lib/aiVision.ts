@@ -1,4 +1,14 @@
-export const GEMINI_API_KEY_STORAGE_KEY = "netrasense:gemini_api_key";
+import { callGemini, getResolvedGeminiApiKey, hasGeminiKey } from "@/lib/gemini";
+
+export {
+  GEMINI_API_KEY_STORAGE_KEY,
+  callGemini,
+  getResolvedGeminiApiKey,
+  hasGeminiKey,
+  hasGeminiApiKeyOnServer,
+  setGeminiApiKeyOnServer,
+} from "@/lib/gemini";
+
 export const ENROLLED_FACES_STORAGE_KEY = "netrasense:enrolled_face_profiles";
 export const FAMILIAR_CONTACTS_KEY = "netrasense:familiar_faces";
 
@@ -46,170 +56,6 @@ function getStringArray(value: unknown): string[] {
 
 function getClearanceStatus(value: unknown): "Safe" | "Caution" | "Blocked" {
   return value === "Safe" || value === "Caution" || value === "Blocked" ? value : "Safe";
-}
-
-/** Resolve the backend server URL for local Python vision / proxy service. */
-function getServerUrl(): string {
-  if (typeof window === "undefined") return "http://localhost:5000";
-  const stored = window.localStorage.getItem("netrasense:sensorServerUrl")?.trim();
-  if (stored) return stored.replace(/\/$/, "");
-  return "http://localhost:5000";
-}
-
-/**
- * Resolve the Gemini API key from explicit arg, localStorage, or Vite build-time env var.
- */
-export function getResolvedGeminiApiKey(explicitKey?: string): string {
-  const direct = explicitKey?.trim();
-  if (direct) return direct;
-  if (typeof window !== "undefined") {
-    const fromStorage = window.localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY)?.trim();
-    if (fromStorage) return fromStorage;
-  }
-  const fromEnv = import.meta.env["VITE_GEMINI_API_KEY"]?.trim();
-  if (fromEnv) return fromEnv;
-  return "";
-}
-
-const GEMINI_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-1.5-flash",
-];
-
-/**
- * Universal Gemini API caller:
- * 1. Prioritizes direct Google Generative Language API if an API key exists in Settings / localStorage / Env.
- *    (This works anywhere in the world on https://netrasense.vercel.app with zero backend requirement).
- *    Uses multi-model fallback (gemini-2.5-flash -> gemini-2.0-flash -> gemini-2.5-flash-lite -> gemini-1.5-flash) to beat rate limits.
- * 2. If no client-side key or if direct call fails, tries the local vision server proxy.
- */
-export async function callGemini(
-  contents: unknown[],
-  generationConfig: unknown = { temperature: 0.1, maxOutputTokens: 600 },
-  apiKey?: string,
-): Promise<unknown> {
-  const resolvedKey = getResolvedGeminiApiKey(apiKey);
-
-  if (resolvedKey) {
-    let lastError: Error | null = null;
-
-    for (const model of GEMINI_MODELS) {
-      try {
-        // Strip thinkingConfig for models that don't support it (only 2.5 supports it)
-        const modelGenConfig = isRecord(generationConfig) ? { ...generationConfig } : {};
-        if (!model.startsWith("gemini-2.5")) {
-          delete modelGenConfig["thinkingConfig"];
-        }
-
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${resolvedKey}`;
-        const res = await fetch(url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": resolvedKey,
-          },
-          body: JSON.stringify({
-            contents,
-            generationConfig: modelGenConfig,
-            safetySettings: [
-              { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-              { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-              { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-              { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
-            ],
-          }),
-        });
-
-        if (res.ok) {
-          return await res.json();
-        }
-
-        const errText = await res.text().catch(() => "");
-        console.warn(`Direct Gemini model ${model} failed (${res.status}):`, errText);
-
-        if (res.status === 401 || res.status === 403) {
-          const keyErr = new Error(`INVALID_KEY (${res.status}): ${errText}`);
-          throw keyErr;
-        }
-
-        if (res.status === 429) {
-          // Rate limit exhausted on this model — seamlessly try next model in the fallback chain!
-          lastError = new Error(`RATE_LIMIT (429) on ${model}`);
-          continue;
-        }
-
-        lastError = new Error(`HTTP_${res.status}: ${errText}`);
-        continue;
-      } catch (directErr: unknown) {
-        if (getErrorMessage(directErr).includes("INVALID_KEY")) {
-          throw directErr;
-        }
-        lastError = directErr instanceof Error ? directErr : new Error(getErrorMessage(directErr));
-      }
-    }
-
-    if (lastError?.message.includes("RATE_LIMIT")) {
-      throw lastError;
-    }
-  }
-
-  // Fallback: try local server proxy if running
-  try {
-    const res = await fetch(`${getServerUrl()}/api/gemini-proxy`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents, generationConfig }),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {
-    // proxy unavailable
-  }
-
-  throw new Error(
-    resolvedKey
-      ? "AI vision service is momentarily busy or rate-limited. Please try again shortly."
-      : "No active Gemini API Key found. Please add your free Gemini API Key in Settings.",
-  );
-}
-
-/** Check if any Gemini API key is available (client-side or local server). */
-export async function hasGeminiKey(apiKey?: string): Promise<boolean> {
-  if (getResolvedGeminiApiKey(apiKey)) return true;
-  try {
-    const res = await fetch(`${getServerUrl()}/api/gemini-config`);
-    if (res.ok) {
-      const data = (await res.json()) as { has_key: boolean };
-      return Boolean(data.has_key);
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
-
-export async function setGeminiApiKeyOnServer(apiKey: string): Promise<boolean> {
-  try {
-    const res = await fetch(`${getServerUrl()}/api/gemini-config`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ api_key: apiKey }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { has_key: boolean };
-      return data.has_key;
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
-
-export async function hasGeminiApiKeyOnServer(): Promise<boolean> {
-  return hasGeminiKey();
 }
 
 // ── Biometric Face Profile Management ────────────────────────────────
