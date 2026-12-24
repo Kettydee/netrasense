@@ -35,3 +35,11 @@ test("a disconnected Arduino is never coloured as connected", () => {
   assert.doesNotMatch(source, /arduinoStatus\.includes\("CONNECTED"\)/);
   assert.match(source, /isArduinoConnected/);
 });
+
+test("daily stats never invent a distance the hardware cannot measure", () => {
+  const source = readFileSync("src/routes/_authenticated/dashboard.tsx", "utf8");
+  // The old card added a flat 15 m per detection and 18 m per simulated
+  // reading; nothing in this project measures distance travelled.
+  assert.doesNotMatch(source, /safe_distance_walked_m/);
+  assert.match(source, /closestApproachCm/);
+});

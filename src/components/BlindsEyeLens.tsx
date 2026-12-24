@@ -19,6 +19,7 @@ import { CAMERA_STREAM_URL_KEY } from "@/components/CameraFeed";
 import { VoiceSelector } from "@/components/VoiceSelector";
 import { CameraDeviceSelector } from "@/components/CameraDeviceSelector";
 import { speak } from "@/lib/netrasense";
+import { serverAuthHeaders, withServerToken } from "@/lib/sensor";
 import { SmartAssistiveSuite } from "@/components/SmartAssistiveSuite";
 
 interface YoloDetection {
@@ -213,6 +214,7 @@ export function BlindsEyeLens({
             const res = await fetch(`${url}/api/latest`, {
               cache: "no-store",
               mode: "cors",
+              headers: { ...serverAuthHeaders() },
               signal: controller.signal,
             });
             if (res.ok) {
@@ -740,7 +742,7 @@ export function BlindsEyeLens({
                 ref={imgStreamRef}
                 crossOrigin="anonymous"
                 key={`yolo-stream-${serverCheckKey}`}
-                src={`${serverUrl}/video_feed`}
+                src={withServerToken(`${serverUrl}/video_feed`)}
                 alt="YOLO Object Detection & Distance Stream"
                 className="size-full object-cover"
                 onError={() => setIsServerLive(false)}
