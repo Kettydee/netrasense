@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { fetchUnifiedStatus } from "@/lib/sensor";
 import { webSerialManager } from "@/lib/webSerial";
+import { AmbientScene } from "@/components/three/Scene";
 
 // --- Precision Framed Eye Logo Component ---
 function NetraSenseFramedEye({ className = "h-8.5 w-auto" }: { className?: string }) {
@@ -67,26 +68,31 @@ interface AppShellProps {
   description?: string;
   children: ReactNode;
   actions?: ReactNode;
+  /**
+   * Set while the camera is running. The WebGL backdrop stops drawing so the
+   * detection loop keeps the GPU to itself. Remove this to let it run always.
+   */
+  sceneQuiet?: boolean;
 }
 
 const NAV_GROUPS = [
   {
-    category: "OVERVIEW",
+    category: "Overview",
     items: [{ to: "/dashboard", label: "Live Command Center", icon: LayoutDashboard }],
   },
   {
-    category: "MONITORING",
+    category: "Monitoring",
     items: [{ to: "/logs", label: "Telemetry History", icon: FileText }],
   },
   {
-    category: "SAFETY",
+    category: "Safety",
     items: [
       { to: "/contacts", label: "Emergency & Contacts", icon: Siren },
       { to: "/medical-id", label: "Medical ID Card", icon: ShieldCheck },
     ],
   },
   {
-    category: "SYSTEM",
+    category: "System",
     items: [
       { to: "/profile", label: "Device & Profile", icon: User },
       { to: "/settings", label: "Settings", icon: Settings },
@@ -111,7 +117,13 @@ function applyTheme(mode: ThemeMode) {
   }
 }
 
-export function AppShell({ title, description, children, actions }: AppShellProps) {
+export function AppShell({
+  title,
+  description,
+  children,
+  actions,
+  sceneQuiet = false,
+}: AppShellProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [theme, setTheme] = useState<ThemeMode>("system");
   const { signOut } = useAuth();
@@ -162,7 +174,10 @@ export function AppShell({ title, description, children, actions }: AppShellProp
   const isServerReachable = statusQuery.data !== undefined;
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground overflow-x-hidden transition-colors">
+    <div className="relative isolate flex min-h-screen overflow-x-hidden bg-background text-foreground transition-colors">
+      <AmbientScene className="scene-layer" paused={sceneQuiet} />
+      <div className="scene-veil" />
+
       {/* --- COLLAPSIBLE COMMAND SIDEBAR --- */}
       <aside
         className={`relative flex flex-col border-r border-border bg-card transition-all duration-200 ease-in-out z-30 shrink-0 ${
@@ -178,11 +193,9 @@ export function AppShell({ title, description, children, actions }: AppShellProp
               <Link to="/dashboard" className="flex items-center gap-3 overflow-hidden group">
                 <NetraSenseFramedEye className="h-8 w-auto max-w-[40px] group-hover:scale-105 transition-transform duration-200" />
                 <div className="flex flex-col">
-                  <span className="text-lg font-black tracking-tight truncate text-foreground">
-                    NETRASENSE
-                  </span>
-                  <span className="text-[10px] font-bold tracking-widest text-primary uppercase">
-                    Obsidian Command
+                  <span className="display-sm truncate text-lg text-foreground">NetraSense</span>
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    Command centre
                   </span>
                 </div>
               </Link>
@@ -326,7 +339,7 @@ export function AppShell({ title, description, children, actions }: AppShellProp
             {NAV_GROUPS.map((group) => (
               <div key={group.category} className="flex flex-col gap-1.5">
                 {isSidebarOpen && (
-                  <span className="px-3 text-[10px] font-extrabold tracking-widest text-muted-foreground uppercase">
+                  <span className="px-3 text-xs font-semibold text-muted-foreground">
                     {group.category}
                   </span>
                 )}
@@ -358,7 +371,7 @@ export function AppShell({ title, description, children, actions }: AppShellProp
       </aside>
 
       {/* --- MAIN CONTENT VIEWPORT --- */}
-      <main className="flex-1 overflow-y-auto px-6 py-8 transition-all duration-300 ease-in-out max-w-full">
+      <main className="relative z-10 max-w-full flex-1 overflow-y-auto px-6 py-8 transition-all duration-300 ease-in-out">
         {/* Server unreachable banner */}
         {!isServerReachable && !isUsbConnected && (
           <div
@@ -382,7 +395,7 @@ export function AppShell({ title, description, children, actions }: AppShellProp
           data-print-hidden
         >
           <div>
-            <h1 className="text-3xl font-extrabold tracking-tight">{title}</h1>
+            <h1 className="display-sm text-3xl">{title}</h1>
             {description && <p className="text-sm text-muted-foreground mt-1">{description}</p>}
           </div>
 
