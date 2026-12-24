@@ -1,4 +1,6 @@
 import { callGemini, getResolvedGeminiApiKey, hasGeminiKey } from "@/lib/gemini";
+import { responseText } from "@/lib/geminiModels";
+import { parseAnswer, READER_PROMPT, READER_SCHEMA, speechFor } from "@/lib/currencyReader";
 
 export {
   GEMINI_API_KEY_STORAGE_KEY,
@@ -32,20 +34,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 function getGeminiResponseText(response: unknown): string | undefined {
-  if (!isRecord(response) || !Array.isArray(response["candidates"])) return undefined;
-  const candidate = response["candidates"][0];
-  if (
-    !isRecord(candidate) ||
-    !isRecord(candidate["content"]) ||
-    !Array.isArray(candidate["content"]["parts"])
-  ) {
-    return undefined;
-  }
-  return getString(
-    isRecord(candidate["content"]["parts"][0])
-      ? candidate["content"]["parts"][0]["text"]
-      : undefined,
-  )?.trim();
+  return responseText(response);
 }
 
 function getStringArray(value: unknown): string[] {
@@ -317,54 +306,71 @@ Keep your tone calm, reassuring, and concise so it can be spoken aloud immediate
 }
 
 /**
- * Read Currency / Banknote or Document / Medicine text (English + Hindi)
+ * Read a banknote, coin, or the printed text on a medicine or sign.
+ * Gemini returns structured JSON (see currencyReader) and the app writes the
+ * spoken sentence, so the answer is short, consistent, and admits when the
+ * value on a note isn't visible instead of guessing.
  */
 export async function readCurrencyAndText(
   imageBase64: string,
   apiKey?: string,
-  language: "en" | "hi" | "auto" = "auto",
+  _language: "en" | "hi" | "auto" = "auto",
 ): Promise<CurrencyAndTextResult> {
   const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
 
-  try {
-    const langInstruction =
-      language === "hi"
-        ? "State findings in Hindi or bilingual (e.g. '500 Indian Rupees note / 500 रुपये का नोट')."
-        : "Support both English and Hindi. If Indian Rupee or Hindi text is detected, mention both English and Hindi (e.g. '500 Indian Rupee note - 500 रुपये का नोट').";
-
-    const prompt = `You are NetraSense Smart Currency & Document Reader for visually impaired users.
-Inspect this image carefully.
-${langInstruction}
-1. CURRENCY: If you see banknotes, paper cash, or coins (e.g. Indian Rupees ₹10, ₹20, ₹50, ₹100, ₹200, ₹500, USD $1, $5, $10, $20, $50, $100, EUR, GBP):
-   State the exact currency and denomination first (e.g. '500 Indian Rupee note / 500 रुपये का नोट').
-2. MEDICINE / LABELS / DOCUMENTS: If you see product packaging, prescription bottles, notices, or signs in English or Hindi:
-   Read the main title, medicine name, dosage/expiry date, or crucial sign text aloud clearly.
-3. Provide a spoken response under 25 words that speaks the most vital finding first.`;
-
-    const response = await callGemini(
-      [{ parts: [{ text: prompt }, { inlineData: { mimeType: "image/jpeg", data: base64Data } }] }],
-      { temperature: 0.1, maxOutputTokens: 200, thinkingConfig: { thinkingBudget: 0 } },
-      apiKey,
-    );
-
-    const text = getGeminiResponseText(response);
-    if (text) {
-      return { speech: text, extractedText: text, source: "gemini" };
-    }
-  } catch (err) {
-    console.warn("Gemini currency/text reader error:", err);
+  if (!getResolvedGeminiApiKey(apiKey) && !(await hasGeminiKey(apiKey))) {
+    return {
+      speech:
+        "Reading money needs a Gemini API key. Ask someone to add one in Settings, then try again.",
+      extractedText: "Add a Gemini API key in Settings to read money and labels.",
+      source: "spatial_fallback",
+    };
   }
 
-  const hasKey = Boolean(getResolvedGeminiApiKey(apiKey));
-  return {
-    speech: hasKey
-      ? "Currency scan completed. Could not recognize currency note clearly. Please hold the banknote flat in front of the lens."
-      : "Smart reader ready. To enable instant AI currency denomination and document reading, add a free Gemini API Key in Settings.",
-    extractedText: hasKey
-      ? "Note not clearly recognized - ensure good lighting."
-      : "Add Gemini API Key in Settings for full optical currency & text recognition.",
-    source: "spatial_fallback",
-  };
+  try {
+    const response = await callGemini(
+      [
+        {
+          parts: [
+            { text: READER_PROMPT },
+            { inlineData: { mimeType: "image/jpeg", data: base64Data } },
+          ],
+        },
+      ],
+      {
+        temperature: 0,
+        maxOutputTokens: 400,
+        responseMimeType: "application/json",
+        responseSchema: READER_SCHEMA,
+        thinkingConfig: { thinkingBudget: 0 },
+      },
+      apiKey,
+    );
+    const answer = parseAnswer(getGeminiResponseText(response));
+    const speech = speechFor(answer);
+    const first = answer?.kind === "money" ? answer.items[0] : undefined;
+    return {
+      speech,
+      extractedText: speech,
+      currencyDetected: first
+        ? {
+            currency: first.currency || first.code,
+            denomination: String(first.value),
+            confidence: answer?.readable ? "clear" : "partial",
+          }
+        : null,
+      source: "gemini",
+    };
+  } catch (err) {
+    console.warn("Gemini currency/text reader error:", err);
+    const message = getErrorMessage(err);
+    const speech = message.includes("INVALID_KEY")
+      ? "The Gemini API key in Settings is not working. Please check it."
+      : message.includes("RATE_LIMIT")
+        ? "The reader is busy. Wait a few seconds and try again."
+        : "I couldn't reach the reader. Check the internet connection and try again.";
+    return { speech, extractedText: speech, source: "spatial_fallback" };
+  }
 }
 
 /**
