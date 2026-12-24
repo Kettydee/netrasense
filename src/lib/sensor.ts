@@ -57,10 +57,7 @@ export type ArduinoStatus = {
 };
 
 export type ObstacleWarningState =
-  | "OBSTACLE_WARNING"
-  | "CLEAR"
-  | "SENSOR_ERROR"
-  | "SENSOR_UNAVAILABLE";
+  "OBSTACLE_WARNING" | "CLEAR" | "SENSOR_ERROR" | "SENSOR_UNAVAILABLE";
 
 export type ObstacleWarningInfo = {
   state: ObstacleWarningState;
