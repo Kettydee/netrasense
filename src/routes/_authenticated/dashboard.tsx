@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -18,7 +18,9 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { OnboardingDialog } from "@/components/OnboardingDialog";
 import { BlindsEyeLens } from "@/components/BlindsEyeLens";
-import { RadarVisualization } from "@/components/RadarVisualization";
+import { RadarScene } from "@/components/three/Scene";
+import type { RadarTarget } from "@/components/three/Radar3D";
+import type { VisionDetection } from "@/components/BlindsEyeLens";
 import { CuteLeafLoader } from "@/components/CuteLeafLoader";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -412,6 +414,7 @@ function DashboardPage() {
   const [webSerialData, setWebSerialData] = useState<WebSerialReading | null>(null);
   const [isWebSerialConnected, setIsWebSerialConnected] = useState(false);
   const [browserCameraActive, setBrowserCameraActive] = useState(false);
+  const [cameraContacts, setCameraContacts] = useState<VisionDetection[]>([]);
 
   // Latest hardware/USB snapshot for memoized callbacks (see handleVisionTelemetry).
   const sensorSnapshotRef = useRef<{
@@ -439,6 +442,11 @@ function DashboardPage() {
 
   const handleCameraStatusChange = useCallback((active: boolean) => {
     setBrowserCameraActive(active);
+    if (!active) setCameraContacts([]);
+  }, []);
+
+  const handleCameraDetections = useCallback((items: VisionDetection[]) => {
+    setCameraContacts(items.slice(0, 8));
   }, []);
 
   const today = localDate();
@@ -990,6 +998,38 @@ function DashboardPage() {
     historicalLifetimeMinutes + (userId.startsWith("demo-") ? sessionMinutes : 0),
   );
 
+  const radarTargets = useMemo<RadarTarget[]>(() => {
+    const out: RadarTarget[] = [];
+
+    // The ultrasonic sensor faces forward and returns a real distance.
+    if (hasSensorData && liveDistance !== null) {
+      out.push({
+        id: "sensor",
+        label: currentObject,
+        distanceCm: liveDistance,
+        direction: "center",
+        threat: level,
+        ranged: true,
+      });
+    }
+
+    // The camera gives a bearing but never a distance, so these sit at a
+    // nominal radius and are drawn hollow.
+    const hasMeasuredCentre = out.length > 0;
+    for (const contact of cameraContacts) {
+      if (contact.direction === "center" && hasMeasuredCentre) continue;
+      out.push({
+        id: `camera-${contact.direction}-${contact.label}`,
+        label: contact.label,
+        distanceCm: 230,
+        direction: contact.direction,
+        threat: "Normal",
+        ranged: false,
+      });
+    }
+    return out;
+  }, [hasSensorData, liveDistance, currentObject, level, cameraContacts]);
+
   const allIncidents: Telemetry[] = [
     ...liveIncidents,
     ...(telemetryQuery.data ?? []).filter((t) => !liveIncidents.some((li) => li.id === t.id)),
@@ -1016,7 +1056,118 @@ function DashboardPage() {
     >
       <OnboardingDialog open={needsOnboarding} />
 
-      {/* --- TOP METRICS CARDS ROW --- */}
+      {/* --- LIVE SPATIAL PICTURE --- */}
+      <section aria-labelledby="radar-heading" className="mb-5">
+        <h2 id="radar-heading" className="sr-only">
+          Live proximity radar
+        </h2>
+
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+          <div className="surface-card card-brass relative overflow-hidden p-0">
+            <div className="flex items-center justify-between gap-3 px-5 pt-4">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`size-2 rounded-full ${hasSensorData ? "echo-dot bg-primary" : "bg-muted-foreground/50"}`}
+                  aria-hidden="true"
+                />
+                <p className="display-sm text-sm">Proximity radar</p>
+              </div>
+              <p className="readout text-xs text-muted-foreground">{sensorFreshnessText}</p>
+            </div>
+
+            <RadarScene
+              targets={radarTargets}
+              paused={!browserCameraActive && !hasSensorData}
+              className="h-[clamp(17rem,36vh,24rem)] w-full"
+            />
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/60 px-5 py-3 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+                Measured by sensor
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span
+                  className="size-2 rounded-full border border-primary/60 bg-primary/25"
+                  aria-hidden="true"
+                />
+                Seen by camera, distance unknown
+              </span>
+              <span className="readout ml-auto">Rings at 50 · 100 · 300 · 400 cm</span>
+            </div>
+          </div>
+
+          {/* Big readout: the one number a caregiver checks first */}
+          <div className="surface-card flex flex-col p-5">
+            <p className="text-sm text-muted-foreground">Nearest obstacle ahead</p>
+
+            {hasSensorData && liveDistance !== null ? (
+              <div className="mt-3 flex items-baseline gap-2">
+                <span
+                  className={`readout text-[clamp(3rem,8vw,4.5rem)] font-bold leading-none ${threatStyles[level].text}`}
+                >
+                  {Math.round(liveDistance)}
+                </span>
+                <span className="readout text-lg text-muted-foreground">cm</span>
+              </div>
+            ) : (
+              <p className="mt-4 text-lg text-muted-foreground">
+                No distance reading — connect the ultrasonic sensor.
+              </p>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span
+                className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                  hasSensorData
+                    ? threatStyles[level].badge
+                    : "border border-border bg-muted text-muted-foreground"
+                }`}
+              >
+                {hasSensorData ? level : "No sensor data"}
+              </span>
+              {hasSensorData && (
+                <span className="truncate text-sm text-muted-foreground">{currentObject}</span>
+              )}
+            </div>
+
+            <hr className="rule-brass my-5" />
+
+            <p className="text-sm text-muted-foreground">
+              Contacts
+              <span className="readout ml-2 text-foreground">{radarTargets.length}</span>
+            </p>
+
+            <ul className="mt-3 flex-1 space-y-2 overflow-y-auto">
+              {radarTargets.length === 0 && (
+                <li className="text-sm text-muted-foreground">
+                  Nothing detected. Connect the sensor or open the camera below.
+                </li>
+              )}
+              {radarTargets.map((target) => (
+                <li
+                  key={target.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`size-2 shrink-0 rounded-full ${target.ranged ? threatStyles[target.threat].bar : "border border-primary/60 bg-primary/25"}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-sm font-medium">{target.label}</span>
+                  </span>
+                  <span className="readout shrink-0 text-xs text-muted-foreground">
+                    {target.ranged ? `${Math.round(target.distanceCm)} cm` : "range unknown"}
+                    <span className="ml-2">{target.direction}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* --- DAILY TOTALS --- */}
       <section aria-labelledby="stats-heading" className="mb-6">
         <h2 id="stats-heading" className="sr-only">
           Navigation statistics
@@ -1024,7 +1175,7 @@ function DashboardPage() {
         {statsQuery.isLoading ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-32 rounded-xl" />
+              <Skeleton key={i} className="h-24 rounded-xl" />
             ))}
           </div>
         ) : (
@@ -1063,7 +1214,11 @@ function DashboardPage() {
             <h2 id="vision-heading" className="sr-only">
               Blind's Eye Visual Recognition
             </h2>{" "}
-            <BlindsEyeLens onVisionTelemetry={handleVisionTelemetry} />
+            <BlindsEyeLens
+              onVisionTelemetry={handleVisionTelemetry}
+              onDetections={handleCameraDetections}
+              onCameraStatusChange={handleCameraStatusChange}
+            />
           </section>
 
           {/* --- LIVE ENVIRONMENT COMMAND SECTION --- */}
