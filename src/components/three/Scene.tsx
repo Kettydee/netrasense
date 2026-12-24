@@ -17,9 +17,7 @@ const AmbientFieldImpl = lazy(() =>
   import("./AmbientField").then((module) => ({ default: module.AmbientField })),
 );
 
-const Radar3DImpl = lazy(() =>
-  import("./Radar3D").then((module) => ({ default: module.Radar3D })),
-);
+const Radar3DImpl = lazy(() => import("./Radar3D").then((module) => ({ default: module.Radar3D })));
 
 export function SonarScene({ className }: { className?: string | undefined }) {
   return (
