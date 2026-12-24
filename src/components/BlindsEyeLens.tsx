@@ -1,3 +1,4 @@
+import { confirmDetections, type RawDetection } from "@/lib/detectionFilter";
 import React, { useRef, useEffect, useState, useCallback } from "react";
 
 import {
@@ -85,6 +86,9 @@ export function BlindsEyeLens({
   const cameraSessionRef = useRef(0);
   const [cameraSession, setCameraSession] = useState(0);
   const browserInferenceBusyRef = useRef(false);
+  const recentFramesRef = useRef<RawDetection[][]>([]);
+  const inferenceTimesRef = useRef<number[]>([]);
+  const usingLiteModelRef = useRef(false);
   const browserDetectionSignatureRef = useRef("");
   const lastTelemetryRef = useRef<{ object: string; at: number } | null>(null);
   const onVisionTelemetryRef = useRef(onVisionTelemetry);
@@ -253,7 +257,7 @@ export function BlindsEyeLens({
         const tf = await import("@tensorflow/tfjs");
         await tf.ready();
         const cocoSsd = await import("@tensorflow-models/coco-ssd");
-        const loadedModel = await cocoSsd.load({ base: "lite_mobilenet_v2" });
+        const loadedModel = await cocoSsd.load({ base: "mobilenet_v2" });
         return loadedModel as unknown as BrowserObjectDetectionModel;
       })().catch((error) => {
         browserModelPromiseRef.current = null;
@@ -418,11 +422,13 @@ export function BlindsEyeLens({
     let cancelled = false;
     let timerId: number | undefined;
     const sessionId = cameraSession;
-    const detectionIntervalMs = 220;
-    const displayThreshold = 0.42;
-    const alertThreshold = 0.5;
+    const targetCycleMs = 220;
+    const minPauseMs = 60; // keeps the video and buttons responsive
+    const slowInferenceMs = 350;
+    recentFramesRef.current = [];
 
     const detectFrame = async () => {
+      const startedAt = performance.now();
       if (
         browserModel &&
         videoRef.current &&
@@ -451,8 +457,30 @@ export function BlindsEyeLens({
             const inferenceContext = inferenceCanvas.getContext("2d", { alpha: false });
             if (inferenceContext && overlayContext) {
               inferenceContext.drawImage(video, 0, 0, inferenceWidth, inferenceHeight);
+              const inferenceStart = performance.now();
               const raw = await browserModel.detect(inferenceCanvas, 30, 0.35);
               if (cancelled || sessionId !== cameraSessionRef.current) return;
+
+              // On a slow device, fall back once to the lighter model.
+              if (!usingLiteModelRef.current) {
+                const times = inferenceTimesRef.current;
+                times.push(performance.now() - inferenceStart);
+                // The first run includes warm-up, so judge the five after it.
+                if (times.length === 6) {
+                  const median = times.slice(1).sort((a, b) => a - b)[2]!;
+                  if (median > slowInferenceMs) {
+                    usingLiteModelRef.current = true;
+                    void import("@tensorflow-models/coco-ssd")
+                      .then((cocoSsd) => cocoSsd.load({ base: "lite_mobilenet_v2" }))
+                      .then((lite) => {
+                        const model = lite as unknown as BrowserObjectDetectionModel;
+                        browserModelPromiseRef.current = Promise.resolve(model);
+                        setBrowserModel(model);
+                      })
+                      .catch((error) => console.warn("Lite model fallback failed:", error));
+                  }
+                }
+              }
 
               const scaleX = sourceWidth / inferenceWidth;
               const scaleY = sourceHeight / inferenceHeight;
@@ -465,9 +493,8 @@ export function BlindsEyeLens({
                   prediction.bbox[3] * scaleY,
                 ] as [number, number, number, number],
               }));
-              const visible = predictions.filter(
-                (prediction) => prediction.score >= displayThreshold,
-              );
+              const visible = confirmDetections(predictions, recentFramesRef.current);
+              recentFramesRef.current = [...recentFramesRef.current.slice(-1), predictions];
 
               overlayContext.clearRect(0, 0, canvas.width, canvas.height);
               const now = Date.now();
@@ -503,12 +530,11 @@ export function BlindsEyeLens({
                 summaries.push(`${prediction.class} (${titleDirection})`);
                 stateDetections.push({ label: prediction.class, direction });
 
-                if (prediction.score >= alertThreshold) {
-                  const lastAnnounced = announcedObjectsRef.current.get(trackKey);
-                  if (!lastAnnounced || now - lastAnnounced > 4000) {
-                    alerts.push(`${prediction.class} on the ${direction}`);
-                    announcedObjectsRef.current.set(trackKey, now);
-                  }
+                const lastAnnounced = announcedObjectsRef.current.get(trackKey);
+                if (!lastAnnounced || now - lastAnnounced > 4000) {
+                  alerts.push(`${prediction.class} on the ${direction}`);
+                  // Only the first three are spoken; the rest get their turn next frame.
+                  if (alerts.length <= 3) announcedObjectsRef.current.set(trackKey, now);
                 }
               }
 
@@ -544,12 +570,14 @@ export function BlindsEyeLens({
                 setBrowserDetections(uniqueStateDetections);
               }
 
-              if (visible.length > 0) {
-                const top = visible.reduce((best, current) =>
-                  current.bbox[2] * current.bbox[3] > best.bbox[2] * best.bbox[3] ? current : best,
-                );
-                reportVisionTelemetry(top.class);
-              }
+              // The ultrasonic sensor faces forward, so only a centred object may name its
+              // reading. Otherwise the dashboard says "Obstacle" (for example, a wall).
+              // The list is already sorted: hazards first, then the largest.
+              const ahead = visible.find((p) => {
+                const centre = p.bbox[0] + p.bbox[2] / 2;
+                return centre >= sourceWidth / 3 && centre < (sourceWidth * 2) / 3;
+              });
+              if (ahead) reportVisionTelemetry(ahead.class);
             }
           } catch (error) {
             console.error("Primary object detection failed:", error);
@@ -569,7 +597,8 @@ export function BlindsEyeLens({
         isBrowserCameraActive &&
         engineMode === "browser"
       ) {
-        timerId = window.setTimeout(() => void detectFrame(), detectionIntervalMs);
+        const pause = Math.max(minPauseMs, targetCycleMs - (performance.now() - startedAt));
+        timerId = window.setTimeout(() => void detectFrame(), pause);
       }
     };
 
