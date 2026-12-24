@@ -699,3 +699,38 @@ Rules:
     source: "spatial_fallback",
   };
 }
+
+export interface IdentifiedObject {
+  /** Short spoken name, e.g. "a black ballpoint pen". */
+  name: string;
+  source: "gemini";
+}
+
+/**
+ * Name the main thing in front of the camera, including everyday objects the
+ * in-browser detector has no category for (pens, keys, cups, medicine strips).
+ * The browser model knows only the 80 COCO categories, so this is the way to
+ * answer "what am I holding?".
+ */
+export async function identifyMainObject(
+  imageBase64: string,
+  apiKey?: string,
+): Promise<IdentifiedObject> {
+  const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
+  const prompt = `You help a blind person identify objects.
+Name the single main object in this image: the thing being held up, or else the thing nearest the centre.
+Ignore the hand or arm holding it.
+Answer with only a short noun phrase that can be spoken aloud, such as "a black ballpoint pen" or "a set of keys".
+Include printed brand text only if it is clearly readable. No sentence, no punctuation at the end.`;
+
+  const response = await callGemini(
+    [{ parts: [{ text: prompt }, { inlineData: { mimeType: "image/jpeg", data: base64Data } }] }],
+    { temperature: 0, maxOutputTokens: 40, thinkingConfig: { thinkingBudget: 0 } },
+    apiKey,
+  );
+  const name = getGeminiResponseText(response)
+    ?.trim()
+    .replace(/^["']|["'.]$/g, "");
+  if (!name) throw new Error("Gemini returned no answer");
+  return { name, source: "gemini" };
+}
