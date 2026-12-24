@@ -182,7 +182,7 @@ html:not(.dark) aside {
   -webkit-backdrop-filter: blur(16px) saturate(1.1);
 }
 
-/* Not inside a section that stays dark in both themes (the crystal hero). */
+/* Not inside a section that stays dark in both themes (the device hero). */
 html:not(.dark) .surface-card:not(.dark *),
 html:not(.dark) [class*="bg-card"]:not(.dark *) {
   background-image: linear-gradient(
@@ -838,15 +838,15 @@ html:not(.dark) .story-veil {
   }
 }
 
-/* Crystal hero: floating exploded-view labels on wide screens, a list on phones. */
+/* Device hero: floating exploded-view labels on wide screens, a list on phones. */
 @media (max-width: 767px) {
-  .crystal-label,
-  .crystal-lines {
+  .device-label,
+  .device-lines {
     display: none;
   }
 }
 @media (min-width: 768px) {
-  .crystal-list {
+  .device-list {
     display: none;
   }
 }

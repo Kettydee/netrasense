@@ -1,36 +1,40 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import type { CrystalState, ScreenPoint } from "@/components/three/CrystalScene";
+import type { DeviceState, ScreenPoint } from "@/components/three/DeviceScene";
 import { clamp01, smoothstep } from "@/lib/scrollStory";
 
-const CrystalScene = lazy(() => import("@/components/three/CrystalScene"));
+const DeviceScene = lazy(() => import("@/components/three/DeviceScene"));
 
-/** What the exploded view labels: five shards, then the core. */
-export const CRYSTAL_PARTS = [
+/** The real parts, in the same order as DEVICE_PART_IDS in DeviceScene. */
+export const DEVICE_PARTS = [
   {
-    title: "Ultrasonic sensor",
-    body: "Measures distance from 2 to 400 cm, walls and glass included.",
+    title: "HC-SR04 ultrasonic sensor",
+    body: "One eye sends a 40 kHz ping, the other hears the echo. Reads 2 to 400 cm.",
   },
   {
-    title: "Camera detection",
-    body: "Names people, vehicles and furniture, right in the browser.",
+    title: "Arduino Uno",
+    body: "Times each echo, turns it into centimetres and sends it to the app.",
   },
-  { title: "Spoken alerts", body: "Says what is ahead and how close, in a voice you choose." },
-  { title: "Who's Here", body: "Recognises name cards and familiar faces." },
-  { title: "Money and label reader", body: "Reads notes, coins, medicine strips and signs." },
-  { title: "Caregiver link", body: "Logs every encounter and keeps SOS one tap away." },
+  {
+    title: "Piezo buzzer",
+    body: "Beeps slow, moderate or rapid as things get closer, right on the device.",
+  },
+  { title: "Jumper wires", body: "TRIG to pin 9, ECHO to pin 10, buzzer to pin 11." },
+  {
+    title: "USB cable",
+    body: "Power in, readings out to the laptop that runs the camera AI and the voice.",
+  },
 ] as const;
 
-const SHARD_LABELS = CRYSTAL_PARTS.length - 1;
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
-interface CrystalHeroProps {
-  /** Site header, shown over the crystal and faded out with the headline. */
+interface DeviceHeroProps {
+  /** Site header, shown over the device and faded out with the headline. */
   header: ReactNode;
   /** Headline, intro and buttons. */
   children: ReactNode;
 }
 
-export function CrystalHero({ header, children }: CrystalHeroProps) {
+export function DeviceHero({ header, children }: DeviceHeroProps) {
   const [still, setStill] = useState(false);
   useEffect(() => {
     setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -42,7 +46,7 @@ export function CrystalHero({ header, children }: CrystalHeroProps) {
   );
 }
 
-function ExplodingHero({ header, children }: CrystalHeroProps) {
+function ExplodingHero({ header, children }: DeviceHeroProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
   const copyRef = useRef<HTMLDivElement | null>(null);
   const insideRef = useRef<HTMLDivElement | null>(null);
@@ -50,7 +54,7 @@ function ExplodingHero({ header, children }: CrystalHeroProps) {
   const labelRefs = useRef<Array<HTMLDivElement | null>>([]);
   const lineRefs = useRef<Array<SVGLineElement | null>>([]);
   const listRef = useRef<HTMLOListElement | null>(null);
-  const stateRef = useRef<CrystalState>({ focus: 0, glow: 0, explode: 0 });
+  const stateRef = useRef<DeviceState>({ focus: 0, glow: 0, explode: 0 });
   const labelAlpha = useRef(0);
 
   useEffect(() => {
@@ -63,7 +67,7 @@ function ExplodingHero({ header, children }: CrystalHeroProps) {
       const travel = Math.max(1, rect.height - window.innerHeight);
       const p = clamp01(-rect.top / travel);
 
-      // Before: whole crystal beside the headline. After: centred and exploded.
+      // Before: the closed device beside the headline. After: centred and exploded.
       const copyOut = smoothstep(0.04, 0.2, p);
       stateRef.current.focus = smoothstep(0.08, 0.32, p);
       stateRef.current.glow = smoothstep(0.16, 0.36, p);
@@ -103,13 +107,12 @@ function ExplodingHero({ header, children }: CrystalHeroProps) {
     (points: ScreenPoint[], size: { width: number; height: number }) => {
       const alpha = labelAlpha.current;
       const cx = size.width / 2;
-      const coreIndex = points.length - 1;
-      const shardPoints = points.slice(0, -1);
+
       // Shards reach well past their centres, so the columns sit further out.
-      const reach = Math.max(...shardPoints.map((p) => Math.abs(p.x - cx))) + size.width * 0.14;
+      const reach = Math.max(...points.map((p) => Math.abs(p.x - cx))) + size.width * 0.1;
       const top = size.height * 0.2;
       const bottom = size.height - 70;
-      const gap = 74;
+      const gap = 96;
 
       const layout = (indices: number[]) => {
         const sorted = indices.sort((a, b) => points[a]!.y - points[b]!.y);
@@ -124,9 +127,8 @@ function ExplodingHero({ header, children }: CrystalHeroProps) {
         sorted.forEach((i, n) => placed.set(i, ys[n]! - overflow));
       };
       const placed = new Map<number, number>();
-      // The core joins the left column, which keeps both columns at three.
-      const left = [...shardPoints.flatMap((p, i) => (p.x < cx ? [i] : [])), coreIndex];
-      const right = shardPoints.flatMap((p, i) => (p.x >= cx ? [i] : []));
+      const left = points.flatMap((p, i) => (p.x < cx ? [i] : []));
+      const right = points.flatMap((p, i) => (p.x >= cx ? [i] : []));
       layout(left);
       layout(right);
 
@@ -134,7 +136,7 @@ function ExplodingHero({ header, children }: CrystalHeroProps) {
         const label = labelRefs.current[i];
         const line = lineRefs.current[i];
         if (!label || !line) return;
-        const onLeft = i === coreIndex || point.x < cx;
+        const onLeft = point.x < cx;
         let lx = onLeft ? cx - reach : cx + reach;
         const ly = placed.get(i) ?? point.y;
         label.style.transform = `translate(${lx}px, ${ly}px) translate(${onLeft ? "-100%" : "0"}, -50%)`;
@@ -159,46 +161,37 @@ function ExplodingHero({ header, children }: CrystalHeroProps) {
     >
       <div className="sticky top-0 h-[100svh] overflow-hidden">
         <Suspense fallback={null}>
-          <CrystalScene
-            className="absolute inset-0"
-            stateRef={stateRef}
-            labelCount={SHARD_LABELS}
-            onFrame={placeLabels}
-          />
+          <DeviceScene className="absolute inset-0" stateRef={stateRef} onFrame={placeLabels} />
         </Suspense>
 
         {/* Exploded-view labels (visual only; the list below is what screen readers get). */}
         <svg
-          className="crystal-lines pointer-events-none absolute inset-0 size-full"
+          className="device-lines pointer-events-none absolute inset-0 size-full"
           aria-hidden="true"
         >
-          {CRYSTAL_PARTS.map((part, i) => (
+          {DEVICE_PARTS.map((part, i) => (
             <line
               key={part.title}
               ref={(el) => {
                 lineRefs.current[i] = el;
               }}
-              className={i === SHARD_LABELS ? "stroke-brass" : "stroke-primary"}
+              className="stroke-primary"
               strokeWidth="1"
               style={{ opacity: 0 }}
             />
           ))}
         </svg>
-        {CRYSTAL_PARTS.map((part, i) => (
+        {DEVICE_PARTS.map((part, i) => (
           <div
             key={part.title}
             ref={(el) => {
               labelRefs.current[i] = el;
             }}
             aria-hidden="true"
-            className="crystal-label pointer-events-none absolute left-0 top-0 w-56"
+            className="device-label pointer-events-none absolute left-0 top-0 w-56"
             style={{ opacity: 0 }}
           >
-            <p
-              className={`text-sm font-semibold ${i === SHARD_LABELS ? "text-brass" : "text-primary"}`}
-            >
-              {part.title}
-            </p>
+            <p className="text-sm font-semibold text-primary">{part.title}</p>
             <p className="mt-1 text-[0.8rem] leading-snug text-muted-foreground">{part.body}</p>
           </div>
         ))}
@@ -215,15 +208,15 @@ function ExplodingHero({ header, children }: CrystalHeroProps) {
           </p>
         </div>
 
-        {/* On phones the labels become a list under the crystal. */}
+        {/* On phones the labels become a list under the device. */}
         <ol
           ref={listRef}
           aria-hidden="true"
-          className="crystal-list pointer-events-none absolute inset-x-4 bottom-6 grid grid-cols-2 gap-x-4 gap-y-2 text-xs"
+          className="device-list pointer-events-none absolute inset-x-4 bottom-6 grid grid-cols-2 gap-x-4 gap-y-2 text-xs"
           style={{ opacity: 0 }}
         >
-          {CRYSTAL_PARTS.map((part, i) => (
-            <li key={part.title} className={i === SHARD_LABELS ? "text-brass" : "text-primary"}>
+          {DEVICE_PARTS.map((part, i) => (
+            <li key={part.title} className="text-primary">
               <span className="font-semibold">{part.title}</span>
             </li>
           ))}
@@ -246,7 +239,7 @@ function ExplodingHero({ header, children }: CrystalHeroProps) {
       <div className="sr-only">
         <h2>What&apos;s inside NetraSense</h2>
         <ul>
-          {CRYSTAL_PARTS.map((part) => (
+          {DEVICE_PARTS.map((part) => (
             <li key={part.title}>
               {part.title}: {part.body}
             </li>
@@ -257,14 +250,14 @@ function ExplodingHero({ header, children }: CrystalHeroProps) {
   );
 }
 
-/** Reduced motion: the whole crystal, still, and the parts as a plain list. */
-function StillHero({ header, children }: CrystalHeroProps) {
-  const stateRef = useRef<CrystalState>({ focus: 0, glow: 0.4, explode: 0 });
+/** Reduced motion: the closed device, still, and the parts as a plain list. */
+function StillHero({ header, children }: DeviceHeroProps) {
+  const stateRef = useRef<DeviceState>({ focus: 0, glow: 0.4, explode: 0 });
   return (
     <section aria-label="Introduction" className="dark relative bg-[#05080d] text-foreground">
       <div className="relative min-h-[100svh] overflow-hidden">
         <Suspense fallback={null}>
-          <CrystalScene className="absolute inset-0" stateRef={stateRef} labelCount={0} still />
+          <DeviceScene className="absolute inset-0" stateRef={stateRef} still />
         </Suspense>
         <div className="relative z-10 flex min-h-[100svh] flex-col">
           <div className="w-full">{header}</div>
@@ -274,7 +267,7 @@ function StillHero({ header, children }: CrystalHeroProps) {
       <div className="mx-auto max-w-6xl px-4 py-16 lg:px-8">
         <h2 className="display text-[clamp(1.6rem,3.5vw,2.5rem)]">What&apos;s inside NetraSense</h2>
         <ul className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {CRYSTAL_PARTS.map((part) => (
+          {DEVICE_PARTS.map((part) => (
             <li key={part.title}>
               <p className="font-semibold text-primary">{part.title}</p>
               <p className="mt-1 text-sm text-muted-foreground">{part.body}</p>

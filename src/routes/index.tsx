@@ -5,7 +5,7 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/BrandMark";
 import { ScrollStory } from "@/components/ScrollStory";
-import { CrystalHero } from "@/components/CrystalHero";
+import { DeviceHero } from "@/components/DeviceHero";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/")({
@@ -62,8 +62,8 @@ function Index() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      {/* ── Hero: a neon crystal that opens into an exploded view as you scroll ── */}
-      <CrystalHero
+      {/* ── Hero: the NetraSense hardware, which opens into an exploded view as you scroll ── */}
+      <DeviceHero
         header={
           <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-6 lg:px-8">
             <Link
@@ -139,7 +139,7 @@ function Index() {
             Ultrasonic range 2–400 cm, paired with in-browser object detection
           </p>
         </div>
-      </CrystalHero>
+      </DeviceHero>
 
       <main id="main-content">
         <ScrollStory />
