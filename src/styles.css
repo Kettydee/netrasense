@@ -182,8 +182,9 @@ html:not(.dark) aside {
   -webkit-backdrop-filter: blur(16px) saturate(1.1);
 }
 
-html:not(.dark) .surface-card,
-html:not(.dark) [class*="bg-card"] {
+/* Not inside a section that stays dark in both themes (the device hero). */
+html:not(.dark) .surface-card:not(.dark *),
+html:not(.dark) [class*="bg-card"]:not(.dark *) {
   background-image: linear-gradient(
     158deg,
     rgba(255, 255, 255, 0.95),
@@ -834,5 +835,18 @@ html:not(.dark) .story-veil {
   .hero-lift {
     transform: none;
     opacity: 1;
+  }
+}
+
+/* Device hero: floating exploded-view labels on wide screens, a list on phones. */
+@media (max-width: 767px) {
+  .device-label,
+  .device-lines {
+    display: none;
+  }
+}
+@media (min-width: 768px) {
+  .device-list {
+    display: none;
   }
 }

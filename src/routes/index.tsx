@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Mail, Heart, Github, Sun, Moon } from "lucide-react";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/BrandMark";
-import { SonarScene } from "@/components/three/Scene";
 import { ScrollStory } from "@/components/ScrollStory";
+import { DeviceHero } from "@/components/DeviceHero";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/")({
@@ -58,37 +58,13 @@ function Index() {
     window.localStorage.setItem("netrasense:theme", next);
   };
 
-  const heroRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const hero = heroRef.current;
-      if (!hero) return;
-      const progress = Math.min(Math.max(window.scrollY / Math.max(hero.offsetHeight, 1), 0), 1);
-      hero.style.setProperty("--hero-p", progress.toFixed(3));
-    };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, []);
-
   const destination = session ? "/dashboard" : "/auth";
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      {/* ── Hero: content sits over the live sonar field ───────────── */}
-      <div ref={heroRef} className="relative isolate grain overflow-hidden">
-        <SonarScene className="scene-layer" />
-        <div className="scene-veil" />
-
-        <div className="relative z-10">
+      {/* ── Hero: the NetraSense hardware, which opens into an exploded view as you scroll ── */}
+      <DeviceHero
+        header={
           <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-6 lg:px-8">
             <Link
               to="/"
@@ -136,34 +112,34 @@ function Index() {
               )}
             </div>
           </header>
+        }
+      >
+        <div className="mx-auto w-full max-w-6xl px-4 lg:px-8">
+          <h1 className="display max-w-4xl text-[clamp(2.75rem,8.5vw,6.5rem)]">
+            <span className="block text-foreground/45">Sound goes out.</span>
+            <span className="block text-foreground">Something comes back.</span>
+          </h1>
 
-          <section className="hero-lift mx-auto flex min-h-[clamp(28rem,68vh,40rem)] max-w-6xl flex-col justify-center px-4 pb-20 pt-10 lg:px-8 lg:pb-28">
-            <h1 className="display max-w-4xl text-[clamp(2.75rem,8.5vw,6.5rem)]">
-              <span className="block text-foreground/45">Sound goes out.</span>
-              <span className="block text-foreground">Something comes back.</span>
-            </h1>
+          <p className="mt-8 max-w-xl text-lg leading-relaxed text-muted-foreground">
+            NetraSense measures what stands ahead of you, says it out loud, and keeps the people who
+            care about you in the loop — for anyone navigating with little or no sight.
+          </p>
 
-            <p className="mt-8 max-w-xl text-lg leading-relaxed text-muted-foreground">
-              NetraSense measures what stands ahead of you, says it out loud, and keeps the people
-              who care about you in the loop — for anyone navigating with little or no sight.
-            </p>
+          <div className="mt-10 flex flex-wrap items-center gap-3">
+            <Button asChild size="lg" className="text-base">
+              <Link to={destination}>{session ? "Go to dashboard" : "Create your account"}</Link>
+            </Button>
+            <Button asChild size="lg" variant="outline" className="text-base">
+              <Link to="/auth">Caregiver sign in</Link>
+            </Button>
+          </div>
 
-            <div className="mt-10 flex flex-wrap items-center gap-3">
-              <Button asChild size="lg" className="text-base">
-                <Link to={destination}>{session ? "Go to dashboard" : "Create your account"}</Link>
-              </Button>
-              <Button asChild size="lg" variant="outline" className="text-base">
-                <Link to="/auth">Caregiver sign in</Link>
-              </Button>
-            </div>
-
-            <p className="readout mt-12 flex items-center gap-2.5 text-sm text-muted-foreground">
-              <span className="echo-dot size-2 rounded-full bg-primary" aria-hidden="true" />
-              Ultrasonic range 2–400 cm, paired with in-browser object detection
-            </p>
-          </section>
+          <p className="readout mt-12 flex items-center gap-2.5 text-sm text-muted-foreground">
+            <span className="echo-dot size-2 rounded-full bg-primary" aria-hidden="true" />
+            Ultrasonic range 2–400 cm, paired with in-browser object detection
+          </p>
         </div>
-      </div>
+      </DeviceHero>
 
       <main id="main-content">
         <ScrollStory />

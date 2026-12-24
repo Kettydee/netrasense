@@ -1,4 +1,5 @@
 import { serverAuthHeaders } from "@/lib/sensor";
+import { classify, configForModel, modelIdsFromList, pickModels } from "@/lib/geminiModels";
 
 /**
  * Transport for the Gemini calls the assistive features make.
@@ -39,19 +40,32 @@ export function getResolvedGeminiApiKey(explicitKey?: string): string {
   return "";
 }
 
-const GEMINI_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-1.5-flash",
-];
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+
+/** One model list per key per page load; the list call is cheap but not free. */
+const modelListCache = new Map<string, Promise<string[]>>();
+
+function modelsForKey(key: string): Promise<string[]> {
+  let pending = modelListCache.get(key);
+  if (!pending) {
+    pending = fetch(`${GEMINI_BASE}/models?pageSize=1000`, {
+      headers: { "x-goog-api-key": key },
+    })
+      .then(async (res) =>
+        res.ok ? pickModels(modelIdsFromList(await res.json())) : pickModels(null),
+      )
+      .catch(() => pickModels(null));
+    modelListCache.set(key, pending);
+  }
+  return pending;
+}
 
 /**
  * Call Gemini, preferring a key held in the browser so the hosted app works
  * with no backend, and falling back to the local vision server's proxy.
  *
- * Walks the model list on a 429 so a rate limit on one model does not fail the
- * whole request.
+ * Tries the models this key can actually use, newest first, and moves to the
+ * next one when a model is retired, closed to this account or rate-limited.
  */
 export async function callGemini(
   contents: unknown[],
@@ -62,17 +76,11 @@ export async function callGemini(
 
   if (resolvedKey) {
     let lastError: Error | null = null;
+    const models = await modelsForKey(resolvedKey);
 
-    for (const model of GEMINI_MODELS) {
+    for (const model of models) {
       try {
-        // thinkingConfig only exists on 2.5; older models reject it.
-        const modelGenConfig = isRecord(generationConfig) ? { ...generationConfig } : {};
-        if (!model.startsWith("gemini-2.5")) {
-          delete modelGenConfig["thinkingConfig"];
-        }
-
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-        const res = await fetch(url, {
+        const res = await fetch(`${GEMINI_BASE}/models/${model}:generateContent`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -80,7 +88,7 @@ export async function callGemini(
           },
           body: JSON.stringify({
             contents,
-            generationConfig: modelGenConfig,
+            generationConfig: configForModel(model, generationConfig),
             safetySettings: [
               { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
               { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
@@ -95,20 +103,14 @@ export async function callGemini(
         }
 
         const errText = await res.text().catch(() => "");
-        console.warn(`Direct Gemini model ${model} failed (${res.status}):`, errText);
+        console.warn(`Gemini model ${model} failed (${res.status}):`, errText.slice(0, 300));
 
-        if (res.status === 401 || res.status === 403) {
+        if (classify(res.status, errText) === "bad-key") {
           throw new Error(`INVALID_KEY (${res.status}): ${errText}`);
         }
-
-        if (res.status === 429) {
-          // Rate limited on this model; try the next one in the chain.
-          lastError = new Error(`RATE_LIMIT (429) on ${model}`);
-          continue;
-        }
-
-        lastError = new Error(`HTTP_${res.status}: ${errText}`);
-        continue;
+        lastError = new Error(
+          res.status === 429 ? `RATE_LIMIT (429) on ${model}` : `HTTP_${res.status} on ${model}`,
+        );
       } catch (directErr: unknown) {
         if (getErrorMessage(directErr).includes("INVALID_KEY")) {
           throw directErr;
