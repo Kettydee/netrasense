@@ -656,9 +656,6 @@ export function BlindsEyeLens({
   const leftDets = detections.filter((d) => d.direction === "left");
   const centerDets = detections.filter((d) => d.direction === "center");
   const rightDets = detections.filter((d) => d.direction === "right");
-  const _leftDets = leftDets;
-  const _centerDets = centerDets;
-  const _rightDets = rightDets;
 
   return (
     <div className="surface-card overflow-hidden p-5 sm:p-6">
@@ -669,10 +666,10 @@ export function BlindsEyeLens({
             <Eye className="size-5" />
           </div>
           <div>
-            <h3 className="flex items-center gap-2 text-lg font-bold text-foreground">
-              NetraSense — YOLO Spatial Vision
+            <h3 className="display-sm flex items-center gap-2 text-lg text-foreground">
+              Camera
               {isServerLive && engineMode === "yolo" && (
-                <span className="flex size-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="echo-dot size-2 rounded-full bg-normal" aria-hidden="true" />
               )}
             </h3>
             <p className="text-xs text-muted-foreground">
@@ -680,13 +677,13 @@ export function BlindsEyeLens({
                 ? `YOLO11 · ${serverStatus?.mode ?? "all"} mode · ${serverStatus?.fps ?? 0} FPS`
                 : engineMode === "browser"
                   ? browserModelError
-                    ? "Browser AI unavailable"
+                    ? "Detection model unavailable"
                     : !isBrowserCameraActive
                       ? "Choose a camera to start"
                       : browserModel
-                        ? "Object detection active"
-                        : "Loading browser AI..."
-                  : "Server not connected"}
+                        ? "Detecting objects"
+                        : "Loading the detection model…"
+                  : "Python server not connected"}
             </p>
           </div>
         </div>
@@ -886,18 +883,18 @@ export function BlindsEyeLens({
           {/* LEFT ZONE */}
           <div className="rounded-lg border border-border/80 bg-surface/50 p-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                 <Compass className="size-3.5 text-primary" /> Left Zone
               </span>
               <span className="text-xs font-semibold text-foreground">
-                {_leftDets.length} object{_leftDets.length === 1 ? "" : "s"}
+                {leftDets.length} object{leftDets.length === 1 ? "" : "s"}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {_leftDets.length === 0 ? (
+              {leftDets.length === 0 ? (
                 <span className="text-xs text-muted-foreground italic">Clear</span>
               ) : (
-                _leftDets.map((d, i) => (
+                leftDets.map((d, i) => (
                   <span
                     key={i}
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold ${threatColor(
@@ -914,18 +911,18 @@ export function BlindsEyeLens({
           {/* CENTER ZONE */}
           <div className="rounded-lg border border-border/80 bg-surface/50 p-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                 <AlertTriangle className="size-3.5 text-primary" /> Center (Path)
               </span>
               <span className="text-xs font-semibold text-foreground">
-                {_centerDets.length} object{_centerDets.length === 1 ? "" : "s"}
+                {centerDets.length} object{centerDets.length === 1 ? "" : "s"}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {_centerDets.length === 0 ? (
+              {centerDets.length === 0 ? (
                 <span className="text-xs text-muted-foreground italic">Path Clear</span>
               ) : (
-                _centerDets.map((d, i) => (
+                centerDets.map((d, i) => (
                   <span
                     key={i}
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold ${threatColor(
@@ -942,18 +939,18 @@ export function BlindsEyeLens({
           {/* RIGHT ZONE */}
           <div className="rounded-lg border border-border/80 bg-surface/50 p-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                 <Compass className="size-3.5 text-primary" /> Right Zone
               </span>
               <span className="text-xs font-semibold text-foreground">
-                {_rightDets.length} object{_rightDets.length === 1 ? "" : "s"}
+                {rightDets.length} object{rightDets.length === 1 ? "" : "s"}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {_rightDets.length === 0 ? (
+              {rightDets.length === 0 ? (
                 <span className="text-xs text-muted-foreground italic">Clear</span>
               ) : (
-                _rightDets.map((d, i) => (
+                rightDets.map((d, i) => (
                   <span
                     key={i}
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold ${threatColor(
@@ -972,9 +969,7 @@ export function BlindsEyeLens({
       {/* In-Browser Mode Status Banner */}
       {engineMode === "browser" && isBrowserCameraActive && (
         <div className="mt-4 flex items-center justify-between rounded-lg border border-border bg-surface px-4 py-2.5">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Detected Object
-          </span>
+          <span className="text-xs font-semibold text-muted-foreground">Detected Object</span>
           <span className="text-sm font-bold text-primary">{browserDetectedItem}</span>
         </div>
       )}
