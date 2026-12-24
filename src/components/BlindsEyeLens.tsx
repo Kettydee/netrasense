@@ -20,7 +20,16 @@ import { VoiceSelector } from "@/components/VoiceSelector";
 import { CameraDeviceSelector } from "@/components/CameraDeviceSelector";
 import { speak } from "@/lib/netrasense";
 import { serverAuthHeaders, withServerToken } from "@/lib/sensor";
-import { loadAccurateDetector, loadFastDetector, preloadDetector } from "@/lib/detectorLoader";
+import {
+  DETECTOR_INPUT_SIZE,
+  getLoadReport,
+  loadAccurateDetector,
+  loadFastDetector,
+  onDetectorPhase,
+  preloadDetector,
+  type LoadPhase,
+} from "@/lib/detectorLoader";
+import { identifyMainObject } from "@/lib/aiVision";
 import { SmartAssistiveSuite } from "@/components/SmartAssistiveSuite";
 
 interface YoloDetection {
@@ -61,6 +70,13 @@ interface BlindsEyeLensProps {
   onDetections?: (items: VisionDetection[]) => void;
   onCameraStatusChange?: (active: boolean) => void;
 }
+
+const PHASE_TEXT: Record<LoadPhase, string> = {
+  runtime: "Starting the detector…",
+  disk: "Loading the saved model from this device…",
+  download: "Downloading the model, first time only…",
+  ready: "Ready",
+};
 
 export function BlindsEyeLens({
   onVisionTelemetry,
@@ -272,7 +288,10 @@ export function BlindsEyeLens({
     let active = true;
     setIsLoadingBrowserModel(true);
     setBrowserModelError("");
-    setBrowserDetectedItem("Loading the detection model…");
+    setBrowserDetectedItem(PHASE_TEXT.runtime);
+    const stopFollowing = onDetectorPhase((phase) => {
+      if (active && phase !== "ready") setBrowserDetectedItem(PHASE_TEXT[phase]);
+    });
 
     browserModelPromiseRef.current ??= loadFastDetector();
 
@@ -295,6 +314,7 @@ export function BlindsEyeLens({
 
     return () => {
       active = false;
+      stopFollowing();
     };
   }, [engineMode, isBrowserCameraActive, browserModel, modelRetryKey]);
 
@@ -307,6 +327,31 @@ export function BlindsEyeLens({
     },
     [],
   );
+
+  const [identifying, setIdentifying] = useState(false);
+  const [identified, setIdentified] = useState("");
+
+  // The browser model has 80 fixed categories (no pens, keys, cups…). For
+  // anything else, ask Gemini to name what is in the middle of the frame.
+  const identifyObject = useCallback(async () => {
+    const frame = captureFrameBase64();
+    if (!frame) {
+      setIdentified("No camera frame yet.");
+      return;
+    }
+    setIdentifying(true);
+    setIdentified("");
+    try {
+      const { name } = await identifyMainObject(frame);
+      setIdentified(name);
+      speak(`This looks like ${name}`);
+    } catch (error) {
+      console.warn("Identify failed:", error);
+      setIdentified("Couldn't identify it. Add a Gemini key in Settings, then try again.");
+    } finally {
+      setIdentifying(false);
+    }
+  }, [captureFrameBase64]);
 
   // Browser TTS Speak function - uses chosen NetraSense AI Voice
   const speakBrowser = useCallback(
@@ -436,6 +481,9 @@ export function BlindsEyeLens({
     const targetCycleMs = 220;
     const minPauseMs = 60; // keeps the video and buttons responsive
     const fastInferenceMs = 90;
+    // Loading the larger model compiles a second set of GPU programs while the
+    // camera runs. Only do that where the first set compiled quickly.
+    const quickCompileMs = 4000;
     recentFramesRef.current = [];
 
     const detectFrame = async () => {
@@ -457,9 +505,11 @@ export function BlindsEyeLens({
             if (canvas.width !== sourceWidth) canvas.width = sourceWidth;
             if (canvas.height !== sourceHeight) canvas.height = sourceHeight;
 
-            const scale = Math.min(1, 640 / sourceWidth, 480 / sourceHeight);
-            const inferenceWidth = Math.max(1, Math.round(sourceWidth * scale));
-            const inferenceHeight = Math.max(1, Math.round(sourceHeight * scale));
+            // Always the same 300×300 frame: the size the model was warmed up
+            // on, so its GPU programs are never recompiled for a new size. The
+            // model squashes every input to 300×300 internally anyway.
+            const inferenceWidth = DETECTOR_INPUT_SIZE;
+            const inferenceHeight = DETECTOR_INPUT_SIZE;
             const inferenceCanvas = inferenceCanvasRef.current ?? document.createElement("canvas");
             inferenceCanvasRef.current = inferenceCanvas;
             if (inferenceCanvas.width !== inferenceWidth) inferenceCanvas.width = inferenceWidth;
@@ -481,7 +531,8 @@ export function BlindsEyeLens({
                 if (times.length === 8) {
                   upgradeDecidedRef.current = true;
                   const median = [...times].sort((a, b) => a - b)[4]!;
-                  if (median < fastInferenceMs) {
+                  const compileMs = getLoadReport()?.weightsAndCompileMs ?? Infinity;
+                  if (median < fastInferenceMs && compileMs < quickCompileMs) {
                     void loadAccurateDetector()
                       .then((accurate) => {
                         if (sessionId !== cameraSessionRef.current) return;
@@ -965,9 +1016,30 @@ export function BlindsEyeLens({
 
       {/* In-Browser Mode Status Banner */}
       {engineMode === "browser" && isBrowserCameraActive && (
-        <div className="mt-4 flex items-center justify-between rounded-lg border border-border bg-surface px-4 py-2.5">
-          <span className="text-xs font-semibold text-muted-foreground">Detected Object</span>
-          <span className="text-sm font-bold text-primary">{browserDetectedItem}</span>
+        <div className="mt-4 rounded-lg border border-border bg-surface px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-muted-foreground">Detected Object</span>
+            <div className="flex items-center gap-3">
+              <span className="text-sm font-bold text-primary" aria-live="polite">
+                {browserDetectedItem}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void identifyObject()}
+                disabled={identifying}
+                aria-label="Identify the object in the middle of the camera view"
+              >
+                {identifying ? "Identifying…" : "Identify"}
+              </Button>
+            </div>
+          </div>
+          {identified && (
+            <p className="mt-2 text-sm text-foreground" aria-live="polite">
+              {identified}
+            </p>
+          )}
         </div>
       )}
 
