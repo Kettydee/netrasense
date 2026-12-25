@@ -560,6 +560,17 @@ html.dark ::-webkit-scrollbar-thumb {
   height: 100% !important;
 }
 
+/* Phone top bar and drawer: solid, because page content scrolls beneath them. */
+@media (max-width: 1023.98px) {
+  html.dark .shell-solid {
+    background-color: #0b121c !important;
+  }
+
+  html:not(.dark) .shell-solid {
+    background-color: #fbfcfe !important;
+  }
+}
+
 /* Keeps text legible over moving particles. */
 .scene-veil {
   position: absolute;

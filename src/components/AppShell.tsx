@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Menu,
@@ -124,7 +124,13 @@ export function AppShell({
   actions,
   sceneQuiet = false,
 }: AppShellProps) {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // Laptop: the sidebar is wide or an icon rail. Phone and tablet: it is a
+  // drawer that slides over the page, so the content keeps the full width.
+  const [isSidebarWide, setIsSidebarWide] = useState(true);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const isSidebarOpen = isSidebarWide || isDrawerOpen;
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState<ThemeMode>("system");
   const { signOut } = useAuth();
 
@@ -133,6 +139,29 @@ export function AppShell({
     setTheme(savedTheme);
     applyTheme(savedTheme);
   }, []);
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const menuButton = menuButtonRef.current;
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const close = () => setIsDrawerOpen(false);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+
+    // The drawer can only take focus once it has started to slide in.
+    const focusTimer = window.setTimeout(() => closeButtonRef.current?.focus(), 60);
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    wide.addEventListener("change", close);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
+      wide.removeEventListener("change", close);
+      menuButton?.focus();
+    };
+  }, [isDrawerOpen]);
 
   const handleThemeChange = (newTheme: ThemeMode) => {
     setTheme(newTheme);
@@ -174,15 +203,50 @@ export function AppShell({
   const isServerReachable = statusQuery.data !== undefined;
 
   return (
-    <div className="relative isolate flex min-h-screen overflow-x-hidden bg-background text-foreground transition-colors">
-      <AmbientScene className="scene-layer" paused={sceneQuiet} />
-      <div className="scene-veil" />
+    <div className="relative isolate flex min-h-screen flex-col overflow-x-clip bg-background text-foreground transition-colors lg:flex-row">
+      {/* Fixed to the window, so the canvas stays screen-sized on long pages. */}
+      <div className="pointer-events-none fixed inset-0 z-0" data-print-hidden>
+        <AmbientScene className="scene-layer" paused={sceneQuiet} />
+        <div className="scene-veil" />
+      </div>
+
+      {/* --- PHONE / TABLET TOP BAR --- */}
+      <div
+        className="shell-solid sticky top-0 z-30 flex items-center gap-3 border-b border-border px-4 py-2.5 lg:hidden"
+        inert={isDrawerOpen}
+        data-print-hidden
+      >
+        <button
+          ref={menuButtonRef}
+          type="button"
+          onClick={() => setIsDrawerOpen(true)}
+          className="flex size-11 items-center justify-center rounded-lg border border-border text-foreground cursor-pointer"
+          aria-label="Open menu"
+          aria-expanded={isDrawerOpen}
+          aria-controls="app-sidebar"
+        >
+          <Menu className="size-5" />
+        </button>
+        <Link to="/dashboard" className="flex items-center gap-2.5">
+          <NetraSenseFramedEye className="h-7 w-auto" />
+          <span className="display-sm text-lg text-foreground">NetraSense</span>
+        </Link>
+      </div>
+
+      {isDrawerOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+          onClick={() => setIsDrawerOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
       {/* --- COLLAPSIBLE COMMAND SIDEBAR --- */}
       <aside
-        className={`relative flex flex-col border-r border-border bg-card transition-all duration-200 ease-in-out z-30 shrink-0 ${
-          isSidebarOpen ? "w-64 p-5" : "w-20 p-3 items-center"
-        }`}
+        id="app-sidebar"
+        className={`shell-solid fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] shrink-0 flex-col overflow-y-auto border-r border-border p-5 transition-all duration-200 ease-in-out motion-reduce:transition-none lg:visible lg:sticky lg:inset-y-auto lg:top-0 lg:z-30 lg:h-dvh lg:max-w-none lg:translate-x-0 ${
+          isDrawerOpen ? "visible translate-x-0" : "invisible -translate-x-full"
+        } ${isSidebarWide ? "lg:w-64" : "lg:w-20 lg:items-center lg:p-3"}`}
       >
         <div className="w-full">
           {/* Top Branding Section */}
@@ -202,11 +266,19 @@ export function AppShell({
             )}
 
             <button
+              ref={closeButtonRef}
               type="button"
-              onClick={() => setIsSidebarOpen((prev) => !prev)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground cursor-pointer focus:outline-none"
-              aria-label={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-              title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              onClick={() => {
+                if (isDrawerOpen) setIsDrawerOpen(false);
+                else setIsSidebarWide((prev) => !prev);
+              }}
+              className="flex size-11 lg:size-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground cursor-pointer focus:outline-none"
+              aria-label={
+                isDrawerOpen ? "Close menu" : isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"
+              }
+              title={
+                isDrawerOpen ? "Close menu" : isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"
+              }
             >
               {isSidebarOpen ? <X className="size-4" /> : <Menu className="size-4" />}
             </button>
@@ -347,6 +419,7 @@ export function AppShell({
                   <Link
                     key={`${group.category}-${to}`}
                     to={to}
+                    onClick={() => setIsDrawerOpen(false)}
                     activeProps={{
                       className:
                         "bg-primary/10 text-primary border-l-2 border-primary font-bold shadow-2xs dark:bg-sky-500/10 dark:text-cyan-300 dark:border-cyan-400",
@@ -371,7 +444,12 @@ export function AppShell({
       </aside>
 
       {/* --- MAIN CONTENT VIEWPORT --- */}
-      <main className="relative z-10 max-w-full flex-1 overflow-y-auto px-6 py-8 transition-all duration-300 ease-in-out">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        inert={isDrawerOpen}
+        className="relative z-10 w-full min-w-0 flex-1 px-4 py-6 outline-none sm:px-6 lg:py-8"
+      >
         {/* Server unreachable banner */}
         {!isServerReachable && !isUsbConnected && (
           <div
@@ -399,7 +477,7 @@ export function AppShell({
             {description && <p className="text-sm text-muted-foreground mt-1">{description}</p>}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {actions}
 
             {/* Direct Web Serial USB connect/disconnect button in main header */}
