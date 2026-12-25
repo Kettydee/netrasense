@@ -254,12 +254,12 @@ export function SmartAssistiveSuite({
 
   return (
     <div
-      className={`mt-6 rounded-3xl border border-border/80 bg-card/70 p-6 sm:p-7 shadow-sm backdrop-blur-sm ${className}`}
+      className={`mt-6 rounded-3xl border border-border/80 bg-card/70 p-4 sm:p-7 shadow-sm backdrop-blur-sm ${className}`}
     >
       {/* Header with Title & Hands-Free Mic */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-5">
         <div className="flex items-center gap-3.5">
-          <div className="flex size-11 items-center justify-center rounded-2xl bg-primary/20 text-primary shadow-xs">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/20 text-primary shadow-xs">
             <Sparkles className="size-5.5 animate-pulse" />
           </div>
           <div>

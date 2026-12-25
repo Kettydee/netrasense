@@ -706,7 +706,7 @@ export function BlindsEyeLens({
   const rightDets = detections.filter((d) => d.direction === "right");
 
   return (
-    <div className="surface-card overflow-hidden p-5 sm:p-6">
+    <div className="surface-card overflow-hidden p-4 sm:p-6 xl:h-full">
       {/* Header with Title & Mode Switch */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
         <div className="flex items-center gap-3">
@@ -779,7 +779,14 @@ export function BlindsEyeLens({
       </div>
 
       {/* Main Viewport Container */}
-      <div className="relative mt-4 aspect-video w-full overflow-hidden rounded-xl border border-border bg-black flex items-center justify-center">
+      <div
+        className={`relative mt-4 aspect-video w-full overflow-hidden rounded-xl border border-border bg-black flex items-center justify-center ${
+          // On a phone the start screen is taller than 16:9, and its button must not be cut off.
+          (engineMode === "browser" ? isBrowserCameraActive : isServerLive)
+            ? ""
+            : "min-h-88 sm:min-h-0"
+        }`}
+      >
         {/* MODE 1: YOLO STREAM */}
         {engineMode === "yolo" && (
           <>
