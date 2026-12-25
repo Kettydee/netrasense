@@ -24,8 +24,8 @@ import {
 } from "@/lib/deviceLayout";
 
 /**
- * First a girl with her phone in her dungarees pocket: the phone camera is
- * NetraSense's main eye, and the view zooms into the pocket as the page
+ * First Netra, with her phone in a jhola on her chest: the phone camera is
+ * NetraSense's main eye, and the view zooms in on it as the page
  * scrolls. Then the hardware: the NetraSense hardware as it really is (Arduino Uno, HC-SR04, piezo
  * buzzer, Dupont jumper wires, USB cable) in a glass shell, drawn in neon. It
  * sits closed beside the headline, pinging from the sensor's two "eyes", and
@@ -40,9 +40,9 @@ import {
  */
 
 export interface DeviceState {
-  /** 0 = the whole girl beside the headline, 1 = close on the phone in her pocket. */
+  /** 0 = all of Netra beside the headline, 1 = close on the phone in her jhola. */
   zoom: number;
-  /** 0 = the girl, 1 = past the phone and onto the hardware. */
+  /** 0 = Netra, 1 = past the phone and onto the hardware. */
   reveal: number;
   /** 0 = beside the headline, 1 = centred for the exploded view. */
   focus: number;
@@ -468,9 +468,9 @@ export default function DeviceScene({
     const device = new THREE.Group();
     scene.add(device);
 
-    // ── The girl, phone in pocket ──
-    const person = createPersonFigure(track);
-    scene.add(person.group);
+    // ── Netra, phone in her jhola ──
+    const person = createPersonFigure(track, scene.environment);
+    scene.add(person.group, person.lights);
     const Y_AXIS = new THREE.Vector3(0, 1, 0);
     const phoneWorld = new THREE.Vector3();
     const phoneRest = new THREE.Vector3();
@@ -903,7 +903,7 @@ export default function DeviceScene({
     const fill = new THREE.DirectionalLight(0xffffff, 0.35);
     fill.position.set(2, 3, 6);
     scene.add(fill);
-    // Light the girl softly: a soft key from the front, a cyan rim behind him.
+    // A soft key from the front and a cyan rim behind, for the hardware too.
     const key = new THREE.DirectionalLight(0xfff1e0, 0.6);
     key.position.set(3, 4, 6);
     scene.add(key);
@@ -947,7 +947,12 @@ export default function DeviceScene({
     };
 
     // ── Post-processing: bloom on anything brighter than 1 (edges, pings, LEDs) ──
-    const composer = new EffectComposer(renderer);
+    // Multisampled, so thin wires and stitches keep clean edges through the bloom.
+    const composer = new EffectComposer(
+      renderer,
+      new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }),
+    );
+    composer.setPixelRatio(renderer.getPixelRatio());
     composer.addPass(new RenderPass(scene, camera));
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.85, 0.5, 1.0);
     composer.addPass(bloom);
@@ -993,14 +998,14 @@ export default function DeviceScene({
       const t = now / 1000;
       const portrait = width / height < 0.9;
 
-      // The girl: whole beside the headline, then the view closes on her pocket,
+      // Netra: whole beside the headline, then the view closes on her jhola,
       // then flies past the phone as the hardware comes out.
       const away = smooth(0, 1, reveal);
       const yaw0 = -0.55;
       const manYaw = yaw0 + zoom * 1.15 + tiltY * 0.3 * (1 - zoom);
       const s0 = portrait ? 0.3 : 0.6;
-      const s1 = portrait ? 2.4 : 3.6;
-      const feet = portrait ? [1.0, -0.15] : [2.7, -2.5];
+      const s1 = portrait ? 2.8 : 4.1;
+      const feet = portrait ? [0.8, -0.15] : [2.7, -2.5];
       phoneRest
         .copy(person.phonePoint)
         .multiplyScalar(s0)
