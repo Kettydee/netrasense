@@ -4,9 +4,9 @@ import { clamp01, smoothstep } from "@/lib/scrollStory";
 
 const DeviceScene = lazy(() => import("@/components/three/DeviceScene"));
 
-/** The first shot: the phone in her pocket is the main eye. */
+/** The first shot: Netra's phone is the main eye. */
 export const PHONE_SHOT = {
-  title: "Phone camera, in a chest pocket",
+  title: "Phone camera, in Netra's jhola",
   body: "The main eye. It looks ahead, names what it sees and how far away it is, and says it out loud.",
 };
 
@@ -94,7 +94,7 @@ function ExplodingHero({ header, children }: DeviceHeroProps) {
       const travel = Math.max(1, rect.height - window.innerHeight);
       const p = clamp01(-rect.top / travel);
 
-      // The girl beside the headline → close on the phone in her pocket →
+      // Netra beside the headline → close on the phone in her jhola →
       // past it to the hardware → the hardware explodes.
       const copyOut = smoothstep(0.03, 0.13, p);
       const state = stateRef.current;
