@@ -138,7 +138,7 @@ function DistanceMeter({
           : "bg-emerald-400";
 
   return (
-    <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-8">
+    <div className="flex flex-col items-center gap-5 sm:flex-row sm:gap-8 xl:flex-col xl:gap-5">
       <svg
         width="180"
         height="180"
@@ -154,7 +154,7 @@ function DistanceMeter({
           r={radius}
           fill="none"
           strokeWidth="14"
-          stroke="rgba(255, 255, 255, 0.12)"
+          className="stroke-foreground/12"
         />
         {/* Active Proximity Ring */}
         {hasData ? (
@@ -179,20 +179,18 @@ function DistanceMeter({
             fill="none"
             strokeWidth="14"
             strokeLinecap="round"
-            stroke="rgba(255, 255, 255, 0.2)"
+            className="stroke-foreground/20"
             strokeDasharray={circumference}
             strokeDashoffset={circumference}
             transform="rotate(-90 90 90)"
           />
         )}
-        {/* High-contrast Distance Text in bright white */}
+        {/* High-contrast distance text, in the theme's own text colour */}
         <text
           x="90"
           y="84"
           textAnchor="middle"
-          fill="#ffffff"
-          className="text-3xl font-black tracking-tight"
-          style={{ fill: "#ffffff", fontWeight: 900 }}
+          className="fill-foreground text-3xl font-black tracking-tight"
         >
           {hasData ? distance : "--"}
         </text>
@@ -200,9 +198,7 @@ function DistanceMeter({
           x="90"
           y="108"
           textAnchor="middle"
-          fill="#94a3b8"
-          className="text-xs font-semibold"
-          style={{ fill: "#94a3b8" }}
+          className="fill-muted-foreground text-xs font-semibold"
         >
           {hasData ? "cm" : "no data"}
         </text>
@@ -217,7 +213,7 @@ function DistanceMeter({
           </span>
         </div>
         <div
-          className="mt-2 h-5 w-full overflow-hidden rounded-full bg-zinc-800/80 border border-zinc-700/50"
+          className="mt-2 h-5 w-full overflow-hidden rounded-full border border-border bg-foreground/10"
           aria-hidden="true"
         >
           <div
@@ -1188,7 +1184,7 @@ function DashboardPage() {
       </section>
 
       <div className="grid gap-6 xl:grid-cols-3">
-        <div className="space-y-6 xl:col-span-2">
+        <div className="min-w-0 xl:col-span-2">
           {/* --- BLIND'S EYE AI VISION LENS (CAMERA) SECTION --- */}
           <section aria-labelledby="vision-heading">
             <h2 id="vision-heading" className="sr-only">
@@ -1200,7 +1196,12 @@ function DashboardPage() {
               onCameraStatusChange={handleCameraStatusChange}
             />
           </section>
+        </div>
 
+        {/* --- RIGHT COLUMN: SENSOR AND DEVICE ---
+            Beside the camera card on a wide screen. The device card takes up any
+            height left over, so both columns end together. */}
+        <div className="flex min-w-0 flex-col gap-6">
           {/* --- LIVE ENVIRONMENT COMMAND SECTION --- */}
           <section aria-labelledby="live-heading" className="surface-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
@@ -1267,9 +1268,9 @@ function DashboardPage() {
             {/* Ensemble Signal Fusion Breakdown */}
             {ensemble && <EnsembleSignalCard ensemble={ensemble} />}
 
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface-elevated p-4">
+            <div className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-border bg-surface-elevated p-4">
               <div className="flex items-center gap-3">
-                <Volume2 aria-hidden="true" className="size-5 text-primary" />
+                <Volume2 aria-hidden="true" className="size-5 shrink-0 text-primary" />
                 <div>
                   <Label htmlFor="voice-alerts" className="text-base font-semibold">
                     Browser Voice Alerts
@@ -1281,6 +1282,7 @@ function DashboardPage() {
               </div>
               <Switch
                 id="voice-alerts"
+                className="shrink-0"
                 checked={voiceOn}
                 onCheckedChange={(v) => {
                   setVoiceOn(v);
@@ -1295,12 +1297,12 @@ function DashboardPage() {
               Simulate Sensor Reading
             </Button>
           </section>
-        </div>
 
-        {/* --- RIGHT COLUMN: DEVICE STATUS & CAREGIVER QUICK GLANCE --- */}
-        <div className="space-y-6">
           {/* DEVICE STATUS CARD — all values from runtime state */}
-          <section aria-labelledby="device-status-heading" className="surface-card p-5">
+          <section
+            aria-labelledby="device-status-heading"
+            className="surface-card flex flex-1 flex-col p-5"
+          >
             <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
               <h2 id="device-status-heading" className="display-sm text-sm">
                 Device
@@ -1324,9 +1326,9 @@ function DashboardPage() {
               </span>
             </div>
 
-            <ul className="mt-3 divide-y divide-border/60 text-sm">
+            <ul className="mt-3 flex flex-1 flex-col justify-between divide-y divide-border/60 text-sm">
               {/* Arduino Serial */}
-              <li className="flex items-center justify-between py-2">
+              <li className="flex flex-1 items-center justify-between gap-3 py-2">
                 <span className="text-muted-foreground font-medium">Arduino serial</span>
                 <span
                   className={`readout text-xs font-semibold ${
@@ -1337,7 +1339,7 @@ function DashboardPage() {
                 </span>
               </li>
               {/* HC-SR04 Ultrasonic */}
-              <li className="flex items-center justify-between py-2">
+              <li className="flex flex-1 items-center justify-between gap-3 py-2">
                 <span className="text-muted-foreground font-medium">HC-SR04 ultrasonic</span>
                 <span
                   className={`readout text-xs font-semibold ${
@@ -1368,7 +1370,7 @@ function DashboardPage() {
                 </span>
               </li>
               {/* Camera Stream */}
-              <li className="flex items-center justify-between py-2">
+              <li className="flex flex-1 items-center justify-between gap-3 py-2">
                 <span className="text-muted-foreground font-medium">Camera</span>
                 <span
                   className={`readout text-xs font-semibold ${
@@ -1387,7 +1389,7 @@ function DashboardPage() {
                 </span>
               </li>
               {/* AI Engine */}
-              <li className="flex items-center justify-between py-2">
+              <li className="flex flex-1 items-center justify-between gap-3 py-2">
                 <span className="text-muted-foreground font-medium">AI engine</span>
                 <span
                   className={`readout text-xs font-semibold ${
@@ -1400,7 +1402,7 @@ function DashboardPage() {
                 </span>
               </li>
               {/* Last Telemetry Sync */}
-              <li className="flex items-center justify-between py-2">
+              <li className="flex flex-1 items-center justify-between gap-3 py-2">
                 <span className="text-muted-foreground font-medium">Last reading</span>
                 <span className="readout text-xs text-muted-foreground">
                   {isWebSerialConnected
@@ -1433,77 +1435,81 @@ function DashboardPage() {
               </Button>
             )}
           </section>
-          <section aria-labelledby="contacts-heading" className="surface-card p-5">
-            <h2 id="contacts-heading" className="text-lg font-bold">
-              Caregiver quick-glance
-            </h2>
-            <ul className="mt-4 space-y-2">
-              {contactsQuery.isLoading && <Skeleton className="h-16 rounded-lg" />}
-              {!contactsQuery.isLoading && (contactsQuery.data ?? []).length === 0 && (
-                <li className="text-sm text-muted-foreground">No emergency contacts saved yet.</li>
-              )}
-              {(contactsQuery.data ?? []).slice(0, 3).map((c) => (
-                <li
-                  key={c.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-border p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">{c.contact_name}</p>
-                    <p className="truncate text-sm text-muted-foreground">
-                      {c.relationship ?? "Contact"} · {c.phone_number}
-                    </p>
-                  </div>
-                  <Button asChild size="sm">
-                    <a href={`tel:${c.phone_number}`} aria-label={`Call ${c.contact_name}`}>
-                      <PhoneCall aria-hidden="true" className="size-4" />
-                      Call
-                    </a>
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section aria-labelledby="feed-heading" className="surface-card p-5">
-            <h2 id="feed-heading" className="text-lg font-bold">
-              Recent incidents
-            </h2>
-            <ul className="mt-4 space-y-2" aria-live="polite" data-now={now}>
-              {telemetryQuery.isLoading && allIncidents.length === 0 && (
-                <Skeleton className="h-14 rounded-lg" />
-              )}
-              {allIncidents.length === 0 && !telemetryQuery.isLoading && (
-                <li className="text-sm text-muted-foreground">
-                  No encounters logged yet. Readings appear here the moment they arrive.
-                </li>
-              )}
-              {allIncidents.map((t) => (
-                <li key={t.id} className="rounded-lg border border-border p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="truncate font-semibold">{t.detected_object}</p>
-                    <span
-                      className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${threatStyles[t.threat_level].badge}`}
-                    >
-                      <span aria-hidden="true">
-                        {t.threat_level === "Collision"
-                          ? "🔴"
-                          : t.threat_level === "Alarming"
-                            ? "🟠"
-                            : t.threat_level === "Warning"
-                              ? "🟡"
-                              : "🟢"}
-                      </span>
-                      <span>{t.threat_level}</span>
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    {Math.round(Number(t.distance_cm))} cm · {relativeTime(t.created_at)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
         </div>
+      </div>
+
+      {/* --- BOTTOM ROW: lines up with the two columns above --- */}
+      <div className="mt-6 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+        <section aria-labelledby="feed-heading" className="surface-card p-5 xl:col-span-2">
+          <h2 id="feed-heading" className="text-lg font-bold">
+            Recent incidents
+          </h2>
+          <ul className="mt-4 grid gap-2 xl:grid-cols-2" aria-live="polite" data-now={now}>
+            {telemetryQuery.isLoading && allIncidents.length === 0 && (
+              <Skeleton className="h-14 rounded-lg" />
+            )}
+            {allIncidents.length === 0 && !telemetryQuery.isLoading && (
+              <li className="text-sm text-muted-foreground xl:col-span-2">
+                No encounters logged yet. Readings appear here the moment they arrive.
+              </li>
+            )}
+            {allIncidents.map((t) => (
+              <li key={t.id} className="rounded-lg border border-border p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate font-semibold">{t.detected_object}</p>
+                  <span
+                    className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${threatStyles[t.threat_level].badge}`}
+                  >
+                    <span aria-hidden="true">
+                      {t.threat_level === "Collision"
+                        ? "🔴"
+                        : t.threat_level === "Alarming"
+                          ? "🟠"
+                          : t.threat_level === "Warning"
+                            ? "🟡"
+                            : "🟢"}
+                    </span>
+                    <span>{t.threat_level}</span>
+                  </span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {Math.round(Number(t.distance_cm))} cm · {relativeTime(t.created_at)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="contacts-heading" className="surface-card p-5">
+          <h2 id="contacts-heading" className="text-lg font-bold">
+            Caregiver quick-glance
+          </h2>
+          <ul className="mt-4 space-y-2">
+            {contactsQuery.isLoading && <Skeleton className="h-16 rounded-lg" />}
+            {!contactsQuery.isLoading && (contactsQuery.data ?? []).length === 0 && (
+              <li className="text-sm text-muted-foreground">No emergency contacts saved yet.</li>
+            )}
+            {(contactsQuery.data ?? []).slice(0, 3).map((c) => (
+              <li
+                key={c.id}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border p-3"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{c.contact_name}</p>
+                  <p className="truncate text-sm text-muted-foreground">
+                    {c.relationship ?? "Contact"} · {c.phone_number}
+                  </p>
+                </div>
+                <Button asChild size="sm">
+                  <a href={`tel:${c.phone_number}`} aria-label={`Call ${c.contact_name}`}>
+                    <PhoneCall aria-hidden="true" className="size-4" />
+                    Call
+                  </a>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </AppShell>
   );
