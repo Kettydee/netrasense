@@ -4,10 +4,10 @@ import { clamp01, smoothstep } from "@/lib/scrollStory";
 
 const DeviceScene = lazy(() => import("@/components/three/DeviceScene"));
 
-/** The first shot: Netra's phone is the main eye. */
+/** The first shot introduces Netra, whose phone is the main eye. */
 export const PHONE_SHOT = {
-  title: "Phone camera, in Netra's jhola",
-  body: "The main eye. It looks ahead, names what it sees and how far away it is, and says it out loud.",
+  title: ["This is Netra.", "Her name means eye."],
+  body: "She can't see what's ahead, so her phone looks for her. NetraSense names what's there and how far away it is, and says it out loud.",
 };
 
 /** The real parts, in the same order as DEVICE_PART_IDS in DeviceScene. */
@@ -42,6 +42,15 @@ export const DEVICE_PARTS: ReadonlyArray<{ title: string; body: string; planned?
     planned: true,
   },
 ];
+
+/** The phone shot's title, one sentence to a line. */
+function PhoneTitle() {
+  return PHONE_SHOT.title.map((sentence) => (
+    <span key={sentence} className="block">
+      {sentence}{" "}
+    </span>
+  ));
+}
 
 function PlannedTag() {
   return (
@@ -81,7 +90,14 @@ function ExplodingHero({ header, children }: DeviceHeroProps) {
   const lineRefs = useRef<Array<SVGLineElement | null>>([]);
   const listRef = useRef<HTMLOListElement | null>(null);
   const phoneRef = useRef<HTMLDivElement | null>(null);
-  const stateRef = useRef<DeviceState>({ zoom: 0, reveal: 0, focus: 1, glow: 0, explode: 0 });
+  const stateRef = useRef<DeviceState>({
+    meet: 0,
+    zoom: 0,
+    reveal: 0,
+    focus: 1,
+    glow: 0,
+    explode: 0,
+  });
   const labelAlpha = useRef(0);
 
   useEffect(() => {
@@ -94,18 +110,19 @@ function ExplodingHero({ header, children }: DeviceHeroProps) {
       const travel = Math.max(1, rect.height - window.innerHeight);
       const p = clamp01(-rect.top / travel);
 
-      // Netra beside the headline → close on the phone in her jhola →
-      // past it to the hardware → the hardware explodes.
-      const copyOut = smoothstep(0.03, 0.13, p);
+      // Netra beside the headline → introduced → close on her phone → into its lens,
+      // where the hardware is → the hardware explodes.
+      const copyOut = smoothstep(0.03, 0.12, p);
       const state = stateRef.current;
-      state.zoom = smoothstep(0.05, 0.3, p);
-      state.reveal = smoothstep(0.4, 0.54, p);
+      state.meet = smoothstep(0.03, 0.13, p);
+      state.zoom = smoothstep(0.2, 0.34, p);
+      state.reveal = clamp01((p - 0.37) / 0.25);
       state.focus = 1;
-      state.glow = smoothstep(0.48, 0.58, p);
-      state.explode = easeOut(smoothstep(0.56, 0.82, p));
-      labelAlpha.current = smoothstep(0.78, 0.88, p);
+      state.glow = smoothstep(0.58, 0.66, p);
+      state.explode = easeOut(smoothstep(0.63, 0.86, p));
+      labelAlpha.current = smoothstep(0.82, 0.9, p);
       if (phoneRef.current) {
-        const t = smoothstep(0.24, 0.3, p) * (1 - smoothstep(0.38, 0.44, p));
+        const t = smoothstep(0.1, 0.14, p) * (1 - smoothstep(0.35, 0.4, p));
         phoneRef.current.style.opacity = String(t);
         phoneRef.current.style.transform = `translateY(${(1 - t) * 16}px)`;
       }
@@ -118,7 +135,7 @@ function ExplodingHero({ header, children }: DeviceHeroProps) {
       }
       if (hintRef.current) hintRef.current.style.opacity = String(1 - smoothstep(0.0, 0.06, p));
       if (insideRef.current) {
-        const t = smoothstep(0.74, 0.84, p);
+        const t = smoothstep(0.78, 0.87, p);
         insideRef.current.style.opacity = String(t);
         insideRef.current.style.transform = `translateY(${(1 - t) * 24}px)`;
       }
@@ -193,111 +210,115 @@ function ExplodingHero({ header, children }: DeviceHeroProps) {
     <section
       ref={sectionRef}
       aria-label="Introduction"
-      className="dark relative h-[460vh] bg-[#05080d] text-foreground"
+      className="dark relative h-[560vh] bg-[#05080d] text-foreground"
     >
-      <div className="sticky top-0 h-[100svh] overflow-hidden">
+      {/* The scene fills the tall phone screen (address bar hidden); the words
+          stay inside the short one, so nothing hides behind the bar. */}
+      <div className="sticky top-0 h-[100lvh] overflow-hidden">
         <Suspense fallback={null}>
           <DeviceScene className="absolute inset-0" stateRef={stateRef} onFrame={placeLabels} />
         </Suspense>
-
-        {/* Exploded-view labels (visual only; the list below is what screen readers get). */}
-        <svg
-          className="device-lines pointer-events-none absolute inset-0 size-full"
-          aria-hidden="true"
-        >
+        <div className="absolute inset-x-0 top-0 h-[100svh]">
+          {/* Exploded-view labels (visual only; the list below is what screen readers get). */}
+          <svg
+            className="device-lines pointer-events-none absolute inset-0 size-full"
+            aria-hidden="true"
+          >
+            {DEVICE_PARTS.map((part, i) => (
+              <line
+                key={part.title}
+                ref={(el) => {
+                  lineRefs.current[i] = el;
+                }}
+                className="stroke-primary"
+                strokeWidth="1"
+                style={{ opacity: 0 }}
+              />
+            ))}
+          </svg>
           {DEVICE_PARTS.map((part, i) => (
-            <line
+            <div
               key={part.title}
               ref={(el) => {
-                lineRefs.current[i] = el;
+                labelRefs.current[i] = el;
               }}
-              className="stroke-primary"
-              strokeWidth="1"
+              aria-hidden="true"
+              className="device-label pointer-events-none absolute left-0 top-0 w-56"
               style={{ opacity: 0 }}
-            />
+            >
+              <p className="text-sm font-semibold text-primary">
+                {part.title}
+                {part.planned && <PlannedTag />}
+              </p>
+              <p className="mt-1 text-[0.8rem] leading-snug text-muted-foreground">{part.body}</p>
+            </div>
           ))}
-        </svg>
-        {DEVICE_PARTS.map((part, i) => (
+
+          {/* The phone shot's caption, on a soft dark wash so it reads over the body. */}
           <div
-            key={part.title}
-            ref={(el) => {
-              labelRefs.current[i] = el;
-            }}
+            ref={phoneRef}
             aria-hidden="true"
-            className="device-label pointer-events-none absolute left-0 top-0 w-56"
+            className="pointer-events-none absolute inset-x-0 bottom-[9vh] isolate px-6 md:inset-x-auto md:bottom-auto md:left-[8vw] md:top-1/2 md:max-w-sm md:-translate-y-1/2 md:px-0"
             style={{ opacity: 0 }}
           >
-            <p className="text-sm font-semibold text-primary">
-              {part.title}
-              {part.planned && <PlannedTag />}
+            <div
+              aria-hidden="true"
+              className="absolute -inset-x-[40vw] -inset-y-24 -z-10 bg-[radial-gradient(closest-side,rgba(5,8,13,0.92),rgba(5,8,13,0.7)_55%,transparent)] md:-inset-x-24 md:-inset-y-28"
+            />
+            <p className="display text-[clamp(1.5rem,3vw,2.4rem)] leading-tight">
+              <PhoneTitle />
             </p>
-            <p className="mt-1 text-[0.8rem] leading-snug text-muted-foreground">{part.body}</p>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground md:text-base">
+              {PHONE_SHOT.body}
+            </p>
           </div>
-        ))}
 
-        {/* The phone shot's caption, on a soft dark wash so it reads over the body. */}
-        <div
-          ref={phoneRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-[9vh] isolate px-6 md:inset-x-auto md:bottom-auto md:left-[8vw] md:top-1/2 md:max-w-sm md:-translate-y-1/2 md:px-0"
-          style={{ opacity: 0 }}
-        >
           <div
+            ref={insideRef}
             aria-hidden="true"
-            className="absolute -inset-x-[40vw] -inset-y-24 -z-10 bg-[radial-gradient(closest-side,rgba(5,8,13,0.92),rgba(5,8,13,0.7)_55%,transparent)] md:-inset-x-24 md:-inset-y-28"
-          />
-          <p className="readout text-xs text-muted-foreground">Main eye</p>
-          <p className="display mt-2 text-[clamp(1.5rem,3vw,2.4rem)] leading-tight">
-            {PHONE_SHOT.title}
-          </p>
-          <p className="mt-3 text-sm leading-relaxed text-muted-foreground md:text-base">
-            {PHONE_SHOT.body}
-          </p>
-        </div>
+            className="pointer-events-none absolute inset-x-0 top-[5vh] px-4 text-center"
+            style={{ opacity: 0 }}
+          >
+            <p className="readout text-xs text-muted-foreground">Exploded view</p>
+            <p className="display mt-2 text-[clamp(1.8rem,4vw,3rem)]">
+              What&apos;s inside NetraSense
+            </p>
+          </div>
 
-        <div
-          ref={insideRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-[5vh] px-4 text-center"
-          style={{ opacity: 0 }}
-        >
-          <p className="readout text-xs text-muted-foreground">Exploded view</p>
-          <p className="display mt-2 text-[clamp(1.8rem,4vw,3rem)]">
-            What&apos;s inside NetraSense
-          </p>
-        </div>
+          {/* On phones the labels become a list under the device. */}
+          <ol
+            ref={listRef}
+            aria-hidden="true"
+            className="device-list pointer-events-none absolute inset-x-4 bottom-6 grid grid-cols-2 gap-x-4 gap-y-2 text-xs"
+            style={{ opacity: 0 }}
+          >
+            {DEVICE_PARTS.map((part, i) => (
+              <li key={part.title} className="text-primary">
+                <span className="font-semibold">{part.title}</span>
+                {part.planned && <PlannedTag />}
+              </li>
+            ))}
+          </ol>
 
-        {/* On phones the labels become a list under the device. */}
-        <ol
-          ref={listRef}
-          aria-hidden="true"
-          className="device-list pointer-events-none absolute inset-x-4 bottom-6 grid grid-cols-2 gap-x-4 gap-y-2 text-xs"
-          style={{ opacity: 0 }}
-        >
-          {DEVICE_PARTS.map((part, i) => (
-            <li key={part.title} className="text-primary">
-              <span className="font-semibold">{part.title}</span>
-              {part.planned && <PlannedTag />}
-            </li>
-          ))}
-        </ol>
+          <div ref={copyRef} className="relative z-10 flex h-full flex-col">
+            <div className="w-full">{header}</div>
+            <div className="flex flex-1 items-end pb-[12vh] md:items-center md:pb-0">
+              {children}
+            </div>
+          </div>
 
-        <div ref={copyRef} className="relative z-10 flex h-full flex-col">
-          <div className="w-full">{header}</div>
-          <div className="flex flex-1 items-end pb-[12vh] md:items-center md:pb-0">{children}</div>
-        </div>
-
-        <div
-          ref={hintRef}
-          aria-hidden="true"
-          className="readout pointer-events-none absolute inset-x-0 bottom-5 text-center text-xs text-muted-foreground"
-        >
-          Scroll to follow the camera
+          <div
+            ref={hintRef}
+            aria-hidden="true"
+            className="readout pointer-events-none absolute inset-x-0 bottom-5 text-center text-xs text-muted-foreground"
+          >
+            Scroll to follow the camera
+          </div>
         </div>
       </div>
 
       <div className="sr-only">
-        <h2>{PHONE_SHOT.title}</h2>
+        <h2>{PHONE_SHOT.title.join(" ")}</h2>
         <p>{PHONE_SHOT.body}</p>
         <h2>What&apos;s inside NetraSense</h2>
         <ul>
@@ -315,7 +336,14 @@ function ExplodingHero({ header, children }: DeviceHeroProps) {
 
 /** Reduced motion: the closed device, still, and the parts as a plain list. */
 function StillHero({ header, children }: DeviceHeroProps) {
-  const stateRef = useRef<DeviceState>({ zoom: 0, reveal: 0, focus: 0, glow: 0.4, explode: 0 });
+  const stateRef = useRef<DeviceState>({
+    meet: 0,
+    zoom: 0,
+    reveal: 0,
+    focus: 0,
+    glow: 0.4,
+    explode: 0,
+  });
   return (
     <section aria-label="Introduction" className="dark relative bg-[#05080d] text-foreground">
       <div className="relative min-h-[100svh] overflow-hidden">
@@ -328,7 +356,9 @@ function StillHero({ header, children }: DeviceHeroProps) {
         </div>
       </div>
       <div className="mx-auto max-w-6xl px-4 py-16 lg:px-8">
-        <h2 className="display text-[clamp(1.6rem,3.5vw,2.5rem)]">{PHONE_SHOT.title}</h2>
+        <h2 className="display text-[clamp(1.6rem,3.5vw,2.5rem)]">
+          <PhoneTitle />
+        </h2>
         <p className="mt-3 max-w-xl text-muted-foreground">{PHONE_SHOT.body}</p>
         <h2 className="display mt-14 text-[clamp(1.6rem,3.5vw,2.5rem)]">
           What&apos;s inside NetraSense

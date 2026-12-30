@@ -24,9 +24,9 @@ import {
 } from "@/lib/deviceLayout";
 
 /**
- * First Netra, with her phone in a jhola on her chest: the phone camera is
- * NetraSense's main eye, and the view zooms in on it as the page
- * scrolls. Then the hardware: the NetraSense hardware as it really is (Arduino Uno, HC-SR04, piezo
+ * First Netra, with her phone in a bag on her chest: the phone camera is
+ * NetraSense's main eye, and the view zooms in on it and through its lens as
+ * the page scrolls. Inside is the NetraSense hardware as it really is (Arduino Uno, HC-SR04, piezo
  * buzzer, Dupont jumper wires, USB cable) in a glass shell, drawn in neon. It
  * sits closed beside the headline, pinging from the sensor's two "eyes", and
  * comes apart into a labelled exploded view as the page scrolls. Opened, it
@@ -40,9 +40,11 @@ import {
  */
 
 export interface DeviceState {
-  /** 0 = all of Netra beside the headline, 1 = close on the phone in her jhola. */
+  /** 0 = Netra whole beside the headline, 1 = head and shoulders, being introduced. */
+  meet: number;
+  /** 0 = all of Netra beside the headline, 1 = close on her phone. */
   zoom: number;
-  /** 0 = Netra, 1 = past the phone and onto the hardware. */
+  /** 0 = looking at the phone, 1 = through its lens and in with the hardware. */
   reveal: number;
   /** 0 = beside the headline, 1 = centred for the exploded view. */
   focus: number;
@@ -51,6 +53,8 @@ export interface DeviceState {
   /** 0 = closed, 1 = fully exploded. */
   explode: number;
 }
+
+const STATE_KEYS = ["meet", "zoom", "reveal", "focus", "glow", "explode"] as const;
 
 export interface ScreenPoint {
   x: number;
@@ -468,7 +472,7 @@ export default function DeviceScene({
     const device = new THREE.Group();
     scene.add(device);
 
-    // ── Netra, phone in her jhola ──
+    // ── Netra and her phone ──
     const person = createPersonFigure(track, scene.environment);
     scene.add(person.group, person.lights);
     const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -983,6 +987,8 @@ export default function DeviceScene({
     window.addEventListener("pointermove", onPointer, { passive: true });
 
     const tmp = new THREE.Vector3();
+    const aim = new THREE.Vector3();
+    let eased: DeviceState | null = null;
     const points: ScreenPoint[] = DEVICE_PART_IDS.map(() => ({ x: 0, y: 0 }));
     let spin = -0.6;
     let tiltX = 0;
@@ -994,48 +1000,88 @@ export default function DeviceScene({
     const draw = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const { zoom, reveal, focus, glow, explode } = stateRef.current;
+      // Glide to where the scroll is, so a flick or a wheel click never jumps.
+      const ease = still || !eased ? 1 : 1 - Math.exp(-dt * 9);
+      eased ??= { ...stateRef.current };
+      for (const k of STATE_KEYS) eased[k] += (stateRef.current[k] - eased[k]) * ease;
+      const { meet, zoom, reveal, focus, glow, explode } = eased;
       const t = now / 1000;
       const portrait = width / height < 0.9;
 
-      // Netra: whole beside the headline, then the view closes on her jhola,
-      // then flies past the phone as the hardware comes out.
-      const away = smooth(0, 1, reveal);
+      // Netra: whole beside the headline, introduced face to face, then the view closes on her phone,
+      // then dives into its lens, which opens onto the hardware.
+      const dive = smooth(0, 1, reveal);
+      const settle = smooth(0, 0.55, dive); // she turns square to us as the dive starts
       const yaw0 = -0.55;
-      const manYaw = yaw0 + zoom * 1.15 + tiltY * 0.3 * (1 - zoom);
+      const manYaw = (yaw0 + meet * 0.35 + zoom * 0.8 + tiltY * 0.3 * (1 - zoom)) * (1 - settle);
       const s0 = portrait ? 0.3 : 0.6;
+      const sMeet = portrait ? 0.92 : 1.1;
       const s1 = portrait ? 2.8 : 4.1;
       const feet = portrait ? [0.8, -0.15] : [2.7, -2.5];
-      phoneRest
-        .copy(person.phonePoint)
-        .multiplyScalar(s0)
-        .applyAxisAngle(Y_AXIS, yaw0)
-        .add(new THREE.Vector3(feet[0], feet[1], 0));
-      phoneTarget
-        .copy(phoneRest)
-        .lerp(new THREE.Vector3(portrait ? -0.5 : 0.7, portrait ? 0.75 : 0.25, 0), zoom);
-      const scale = (s0 + (s1 - s0) * zoom) * (1 + away * away * 2.2);
-      phoneWorld.copy(person.phonePoint).multiplyScalar(scale).applyAxisAngle(Y_AXIS, manYaw);
-      person.group.scale.setScalar(scale);
-      person.group.rotation.set(tiltX * 0.3 * (1 - zoom), manYaw, 0);
-      person.group.position.copy(phoneTarget).sub(phoneWorld);
+
       person.update({
         dt: still ? 0 : dt,
         t,
-        walk: still ? 0 : 1 - smooth(0, 0.6, zoom),
-        // On a phone the headline sits over him, so he stays dim until it scrolls away.
-        opacity: (1 - smooth(0, 0.26, reveal)) * (portrait ? 0.3 + 0.7 * smooth(0, 0.35, zoom) : 1),
-        scan: smooth(0.45, 0.9, zoom) * (1 - smooth(0, 0.3, reveal)),
+        walk: still ? 0 : 1 - smooth(0.2, 0.9, meet),
+        // On a phone the headline sits over her, so she stays dim until it scrolls away.
+        opacity: dive > 0.995 ? 0 : portrait ? 0.3 + 0.7 * smooth(0.1, 0.8, meet) : 1,
+        scan: smooth(0.45, 0.9, zoom) * (1 - smooth(0, 0.14, dive)),
+        dive,
       });
-      device.visible = reveal > 0.01;
-      const grow = 1 - Math.pow(1 - smooth(0.08, 0.8, reveal), 3);
 
+      // Where the hardware sits; the lens is brought to the same spot.
       const restX = portrait ? 0 : 2.55;
       const restY = portrait ? 1.6 : -0.1;
       // The card and Morse module open to the left, so a narrow screen shifts right to fit them.
       const openShift = portrait ? focus * 0.22 : 0;
       device.position.set(restX * (1 - focus) + openShift, restY * (1 - focus) - focus * 0.25, 0);
-      device.scale.setScalar(((portrait ? 0.25 : 0.52) + focus * (portrait ? 0.02 : 0.04)) * grow);
+
+      phoneRest
+        .copy(person.phonePoint)
+        .multiplyScalar(s0)
+        .applyAxisAngle(Y_AXIS, yaw0)
+        .add(tmp.set(feet[0]!, feet[1]!, 0));
+      phoneTarget
+        .copy(phoneRest)
+        .lerp(tmp.set(portrait ? 0.1 : 1.5, portrait ? 0.15 : -0.45, 0), meet)
+        .lerp(tmp.set(portrait ? -0.5 : 0.7, portrait ? 0.75 : 0.25, 0), zoom)
+        .lerp(device.position, settle);
+      // The dive multiplies her size by the same amount each step, which reads as
+      // one steady push, and ends when the lens is wider than the screen.
+      const halfHeight = camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const cover = Math.hypot(halfHeight * camera.aspect, halfHeight) + 0.6;
+      const near = s0 * Math.pow(sMeet / s0, meet) * Math.pow(s1 / sMeet, zoom);
+      const scale = near * Math.pow(cover / person.lensRadius / near, dive);
+      aim.copy(person.phonePoint).lerp(person.lensPoint, settle);
+      phoneWorld.copy(aim).multiplyScalar(scale).applyAxisAngle(Y_AXIS, manYaw);
+      person.group.scale.setScalar(scale);
+      person.group.rotation.set(tiltX * 0.3 * (1 - zoom), manYaw, 0);
+      person.group.position.copy(phoneTarget).sub(phoneWorld);
+
+      // The window through the lens, on screen.
+      const lensRadius = person.lensRadius * scale;
+      const opening = smooth(0.02, 0.2, dive);
+      if (opening > 0) {
+        person.group.updateMatrixWorld(true);
+        tmp.copy(person.lensPoint).applyMatrix4(person.group.matrixWorld);
+        // The hardware stays in the middle of the lens while the lens moves into place.
+        if (dive < 0.995) device.position.set(tmp.x, tmp.y, 0);
+        tmp.project(camera);
+        const ratio = renderer.getPixelRatio();
+        person.portal.set(
+          (tmp.x * 0.5 + 0.5) * width * ratio,
+          (tmp.y * 0.5 + 0.5) * height * ratio,
+          ((lensRadius * opening) / halfHeight) * (height / 2) * ratio,
+        );
+      } else person.portal.set(0, 0, 0);
+
+      // Seen through the lens, the hardware grows with it and then eases to its own size.
+      device.visible = opening > 0;
+      const full = (portrait ? 0.25 : 0.52) + focus * (portrait ? 0.02 : 0.04);
+      const through = lensRadius * opening * 0.27;
+      device.scale.setScalar(
+        full * Math.pow(1 + Math.pow(full / Math.max(through, 1e-4), 3), -1 / 3),
+      );
 
       if (!still) {
         spin += dt * 0.35 * (1 - focus);
